@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Service
+ServiceTypes=Krita/PythonPlugin
+X-KDE-Library=mc_textures
+X-Python-2-Compatible=false
+X-Krita-Manual=
+Name=Minecraft textures
+Comment=Vanilla texture browser and CLI bridge for the mc-cli socles

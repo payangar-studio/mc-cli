@@ -4,6 +4,7 @@
 use std::fs;
 use std::io::Cursor;
 use std::path::Path;
+#[cfg(unix)]
 use std::process::Command;
 
 use mc_core::hash::copy_hashing;
@@ -16,6 +17,7 @@ use serde_json::json;
 use super::*;
 use crate::model::test_profile::Item;
 
+#[cfg(unix)]
 #[path = "../../../modpack/tests/common/mod.rs"]
 mod common;
 
@@ -467,6 +469,7 @@ fn an_unknown_project_is_a_usage_error() {
 /// Gradle wrapper. The wrapper records its arguments in `<root>/../calls`
 /// and plays the game: the server writes its `Done` line and waits, the
 /// client writes its log and exits.
+#[cfg(unix)]
 fn repo() -> (tempfile::TempDir, std::path::PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("mod");
@@ -520,6 +523,7 @@ esac
     (tmp, root)
 }
 
+#[cfg(unix)]
 fn git_status(root: &Path) -> String {
     let output = Command::new("git")
         .args(["status", "--porcelain", "--untracked-files=all"])
@@ -529,6 +533,7 @@ fn git_status(root: &Path) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_one_shot_run_leaves_git_status_clean() {
     let mut api = Api::new();
@@ -559,6 +564,7 @@ fn a_one_shot_run_leaves_git_status_clean() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn with_a_server_the_client_joins_it_and_the_server_is_stopped_after() {
     let mut api = Api::new();
@@ -592,6 +598,7 @@ fn with_a_server_the_client_joins_it_and_the_server_is_stopped_after() {
 }
 
 /// One RCON packet read from `stream`: its id, type and body.
+#[cfg(unix)]
 fn rcon_packet(stream: &mut std::net::TcpStream) -> (i32, i32, String) {
     use std::io::Read;
     let mut len = [0; 4];
@@ -603,6 +610,7 @@ fn rcon_packet(stream: &mut std::net::TcpStream) -> (i32, i32, String) {
     (int(0), int(4), body)
 }
 
+#[cfg(unix)]
 fn rcon_reply(stream: &mut std::net::TcpStream, id: i32, kind: i32) {
     use std::io::Write;
     let mut packet = 10i32.to_le_bytes().to_vec();
@@ -612,6 +620,7 @@ fn rcon_reply(stream: &mut std::net::TcpStream, id: i32, kind: i32) {
     stream.write_all(&packet).unwrap();
 }
 
+#[cfg(unix)]
 fn alive(pid: &str) -> bool {
     Command::new("kill")
         .args(["-0", pid])
@@ -624,6 +633,7 @@ fn alive(pid: &str) -> bool {
 /// is `cmd.exe` and the server outlives it: once the client exits, the server
 /// is stopped through RCON (`stop`, which also saves the world), not by
 /// killing the wrapper.
+#[cfg(unix)]
 #[test]
 fn when_the_client_exits_the_server_is_stopped_through_rcon() {
     let api = Api::new();
@@ -689,6 +699,7 @@ esac
 /// A run a person plays: the client gets the player's name, memory and
 /// window, and the player is made an operator, or no longer one, before the
 /// client starts.
+#[cfg(unix)]
 #[test]
 fn a_human_run_passes_the_preferences_and_sets_the_operator() {
     for (op, command) in [(true, "op Alice"), (false, "deop Alice")] {
@@ -770,6 +781,7 @@ esac
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_server_that_stops_before_done_fails_the_run() {
     let api = Api::new();

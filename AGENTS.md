@@ -47,7 +47,7 @@ Each issue owns its command handler (`crates/modpack/src/cli/<command>.rs`, incl
 
 ## Release
 
-Pushing a `v*` tag builds every binary of the workspace for `x86_64-unknown-linux-musl` and publishes a GitHub Release with `<binary>-<version>-x86_64-unknown-linux-musl.tar.gz` and its `.sha256` for each. A tag with a suffix (`v0.1.0-rc1`) is published as a prerelease. A tag push runs no CI: tag only a commit already green on `main`.
+Pushing a `v*` tag builds every binary of the workspace for `x86_64-unknown-linux-musl` and `x86_64-pc-windows-msvc` and publishes a GitHub Release with `<binary>-<version>-<target>.tar.gz` (Linux) or `.zip` (Windows) and its `.sha256` for each. The release stays a draft until every platform has added its archives. A tag with a suffix (`v0.1.0-rc1`) is published as a prerelease. A tag push runs no CI: tag only a commit already green on `main`.
 
 Every `uses:` of `.github/` is pinned by full commit SHA with its version in a comment; `scripts/check-workflow-pins.sh` enforces it in CI. A socle's workflow template calls mc-cli's reusable workflows at the release tag of the workspace version instead (`@v<version>`).
 

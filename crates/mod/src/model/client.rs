@@ -17,7 +17,8 @@
 //! guiScale = 3
 //! ```
 //!
-//! Other runs, an agent's, ignore them.
+//! Other runs, an agent's, ignore them: a human run has a run directory of
+//! its own, emptied at its start.
 
 use std::path::Path;
 
@@ -34,6 +35,8 @@ const TABLE: &str = "client";
 /// same from one run to the next, operator included.
 pub const DEFAULT_USERNAME: &str = "Player";
 
+/// The keys of the preferences.
+const KEYS: [&str; 5] = ["username", "memory", "width", "height", "options"];
 const KEYS_HINT: &str =
     "`username`, `memory`, `width`, `height` and an `[options]` table are allowed";
 
@@ -70,24 +73,40 @@ impl ClientPrefs {
 
     /// The user's preferences, the `[client]` table of the machine
     /// configuration at `path`; a missing file or table is none. The other
-    /// tables of the file are not read.
+    /// tables of the file are not read. An unknown key is ignored with a
+    /// warning: the binaries share the file, and another version of `mod`
+    /// may know more keys.
     pub fn load_user(path: &Path) -> Result<Self> {
-        #[derive(Deserialize)]
-        struct Machine {
-            #[serde(default)]
-            client: ClientPrefs,
-        }
         if !path.is_file() {
             return Ok(Self::default());
         }
         let origin = format!("[{TABLE}] of {}", path.display());
-        let machine: Machine = parse_toml(
-            &read_file(path)?,
-            &path.display().to_string(),
-            &format!("fix the `[{TABLE}]` table: {KEYS_HINT}"),
-        )?;
-        machine.client.check(&origin)?;
-        Ok(machine.client)
+        let hint = format!("fix the `[{TABLE}]` table: {KEYS_HINT}");
+        let mut file: toml::Table =
+            parse_toml(&read_file(path)?, &path.display().to_string(), &hint)?;
+        let Some(client) = file.remove(TABLE) else {
+            return Ok(Self::default());
+        };
+        let toml::Value::Table(mut client) = client else {
+            return Err(Error::usage(
+                format!("`{TABLE}` in {} is not a table", path.display()),
+                format!("make it a `[{TABLE}]` table"),
+            ));
+        };
+        client.retain(|key, _| {
+            let known = KEYS.contains(&key);
+            if !known {
+                tracing::warn!("unknown key `{key}` in {origin}, ignored");
+            }
+            known
+        });
+        let prefs: Self = toml::Value::Table(client)
+            .try_into()
+            .map_err(|e: toml::de::Error| {
+                Error::usage(format!("{origin} is invalid: {}", e.message()), hint)
+            })?;
+        prefs.check(&origin)?;
+        Ok(prefs)
     }
 
     /// These preferences over `base`, key by key, game options included.
@@ -203,12 +222,14 @@ mod tests {
     }
 
     #[test]
+    /// A key another version of `mod` knows (`fov` here) is ignored there,
+    /// while `client.toml`, versioned with the socle, refuses it.
     fn the_user_table_is_read_and_the_others_ignored() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
         std::fs::write(
             &path,
-            "[identity]\nauthor = \"Payangar\"\n\n[client]\nusername = \"Payangar\"\nmemory = \"6G\"\n\n[client.options]\nguiScale = 3\n",
+            "[identity]\nauthor = \"Payangar\"\n\n[client]\nusername = \"Payangar\"\nmemory = \"6G\"\nfov = 90\n\n[client.options]\nguiScale = 3\n",
         )
         .unwrap();
         let prefs = ClientPrefs::load_user(&path).unwrap();

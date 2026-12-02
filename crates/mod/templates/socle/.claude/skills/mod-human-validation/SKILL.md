@@ -34,9 +34,9 @@ mod run --human [--profile <name>] [--with <mod>]... [--loader <loader>] [--no-o
 - The player is an operator by default. Pass `--no-op` only when the check
   needs a player without the operator status (permissions, what a regular
   player may or may not do).
-- Without `--profile`, the run lives in `runs/.one-shot/`, emptied at each
-  start: the world is new each time. A profile keeps its world in
-  `runs/<name>/`.
+- `--profile <name>` adds a test profile's mods, resource packs and options.
+- The run lives in `runs/.human/`, emptied at each start: the world is new
+  each time, and the logs stay until the next human run.
 
 The client starts with the person's preferences: `client.toml` (the
 project's, versioned), over the `[client]` table of the machine configuration
@@ -52,7 +52,7 @@ Send the server commands that put the person right where the check starts,
 rather than asking them to type the commands:
 
 ```sh
-mod rcon [--profile <name>] <command>
+mod rcon <command>
 ```
 
 - Wait until the player is in: `mod rcon list` names them.
@@ -70,8 +70,8 @@ done.
 
 - A point is validated only on the person's explicit word. Check its box in
   the pull request then, never before.
-- A point that fails: ask what they saw, read `runs/<dir>/logs/latest.log` and
-  `runs/<dir>/server/logs/latest.log`, find the cause. Fix it as AGENTS.md
+- A point that fails: ask what they saw, read `runs/.human/logs/latest.log` and
+  `runs/.human/server/logs/latest.log`, find the cause. Fix it as AGENTS.md
   says (a test that fails before the fix when the bug can be tested), then
   validate again from step 1.
 - Once the game is closed, check that `mod run --human` exited. If it is

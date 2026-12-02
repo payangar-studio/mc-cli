@@ -21,7 +21,7 @@ This repository is a Minecraft mod managed with `mc-cli` (`mod` binary). Each Mi
 | Configure the GitHub repository once the version branch is pushed: ruleset of the release tags, vault variables, CODEOWNERS, default branch, design page | `mod setup [--no-github]` |
 | Create a new mod repository, elsewhere | `mod init [dir]` |
 | Have a person play the mod to validate it, on a dev server they join as an operator; follow the `mod-human-validation` skill | `mod run --human [--profile <name>] [--no-op]` |
-| Send a command to that dev server, such as setting up a scene | `mod rcon [--profile <name>] <command>` |
+| Send a command to that dev server, such as setting up a scene | `mod rcon <command>` |
 
 Every command runs without a terminal: a missing value is an error that names the argument to pass. Never pass `--force` without the user's go: it overwrites what they changed.
 

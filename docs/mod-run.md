@@ -43,14 +43,14 @@ The resource packs are enabled in `options.txt` (`resourcePacks`), after the pac
 
 ## Human validation
 
-`--human` is the run a person plays to validate the mod: `--server`, plus the player made an operator of the dev server, through RCON, before the client joins, and the person's client preferences. `--no-op` makes the player join without the operator status (running `deop`, since a kept world remembers its operators), for a check that needs a regular player. The socle's `mod-human-validation` skill has the agent prepare the run, set up the scene and gather the verdict.
+`--human` is the run a person plays to validate the mod: `--server`, plus the player made an operator of the dev server, through RCON, before the client joins, and the person's client preferences. It runs in `runs/.human/`, with or without a profile, emptied at its start: the preferences reach no other run, and the logs stay until the next human run. `--no-op` makes the player join without the operator status, for a check that needs a regular player. The socle's `mod-human-validation` skill has the agent prepare the run, set up the scene and gather the verdict.
 
 ```sh
-mod run --human                             # the mod alone, in runs/.one-shot/
-mod run --human --profile sodium            # with a test profile, its world kept
+mod run --human                             # the mod alone
+mod run --human --profile sodium            # with a test profile's mods, resource packs and options
 mod run --human --no-op                     # the player is not an operator
-mod rcon give Player diamond_sword          # a command on the dev server of the one-shot run
-mod rcon --profile sodium time set night    # on the dev server of runs/sodium/
+mod rcon give Player diamond_sword          # a command on the dev server of the human run
+mod rcon --profile sodium time set night    # on the dev server of `mod run --profile sodium --server`
 ```
 
 The preferences come from two files, each key of the project's taking over the person's, and the options of a test profile over both:
@@ -68,9 +68,9 @@ height = 900
 guiScale = 3
 ```
 
-In the machine configuration, the same keys go under `[client]` and the options under `[client.options]`. The player name, the window size and the memory reach the client as Gradle properties (`mod.username`, `mod.width`, `mod.height`, `mod.memory`), read by `build-logic/src/main/kotlin/Runs.kt`. Other runs ignore the preferences.
+In the machine configuration, the same keys go under `[client]` and the options under `[client.options]`; an unknown key there is ignored with a warning, since another version of `mod` may know it, while `client.toml` refuses it. The player name, the window size and the memory reach the client as Gradle properties (`mod.username`, `mod.width`, `mod.height`, `mod.memory`), read by `build-logic/src/main/kotlin/Runs.kt`.
 
-`mod rcon <command>` sends a server command, without its slash, to the dev server of the one-shot run, or of `--profile <name>`, and prints its answer. It reads the port and the password in `<run dir>/server/server.properties`.
+`mod rcon <command>` sends a server command, without its slash, to the dev server of the human run, or of a profile's `--server` run with `--profile <name>`, and prints its answer. It reads the port and the password in `<run dir>/server/server.properties`.
 
 ## CI profiles
 

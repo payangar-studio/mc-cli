@@ -59,44 +59,45 @@ fn reply(stream: &mut std::net::TcpStream, id: i32, body: &str) {
     stream.write_all(&packet).unwrap();
 }
 
+/// The human run's server by default, a profile's with `--profile`.
 #[test]
-fn the_command_reaches_the_dev_server_of_the_profile() {
+fn the_command_reaches_the_dev_server_of_the_run() {
     let (_tmp, root) = init_repo();
-    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let server = root.join("runs/sodium/server");
-    fs::create_dir_all(&server).unwrap();
-    fs::write(
-        server.join("server.properties"),
-        format!("enable-rcon=true\nrcon.port={port}\nrcon.password=secret\n"),
-    )
-    .unwrap();
-    let got = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let (id, _, password) = packet(&mut stream);
-        reply(&mut stream, id, "");
-        let (id, _, command) = packet(&mut stream);
-        reply(&mut stream, id, "Gave 3 [Diamond] to Player");
-        (password, command)
-    });
+    for (run, profile) in [
+        (".human", &[][..]),
+        ("sodium", &["--profile", "sodium"][..]),
+    ] {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = root.join("runs").join(run).join("server");
+        fs::create_dir_all(&server).unwrap();
+        fs::write(
+            server.join("server.properties"),
+            format!("enable-rcon=true\nrcon.port={port}\nrcon.password=secret\n"),
+        )
+        .unwrap();
+        let got = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (id, _, password) = packet(&mut stream);
+            reply(&mut stream, id, "");
+            let (id, _, command) = packet(&mut stream);
+            reply(&mut stream, id, "Gave 3 [Diamond] to Player");
+            (password, command)
+        });
 
-    bin(&root)
-        .args([
-            "rcon",
-            "--profile",
-            "sodium",
-            "give",
-            "Player",
-            "diamond",
-            "3",
-        ])
-        .assert()
-        .success()
-        .stdout("Gave 3 [Diamond] to Player\n");
-    assert_eq!(
-        got.join().unwrap(),
-        ("secret".to_owned(), "give Player diamond 3".to_owned())
-    );
+        bin(&root)
+            .arg("rcon")
+            .args(profile)
+            .args(["give", "Player", "diamond", "3"])
+            .assert()
+            .success()
+            .stdout("Gave 3 [Diamond] to Player\n");
+        assert_eq!(
+            got.join().unwrap(),
+            ("secret".to_owned(), "give Player diamond 3".to_owned()),
+            "{run}"
+        );
+    }
 }
 
 #[test]

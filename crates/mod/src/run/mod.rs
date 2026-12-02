@@ -47,6 +47,9 @@ pub const RUNS: &str = "runs";
 /// Run directory of a one-shot run, emptied at its start: a profile name
 /// cannot start with a dot.
 pub const ONE_SHOT: &str = ".one-shot";
+/// Run directory of a human run, emptied at its start, profile or not: the
+/// person's preferences reach no other run.
+pub const HUMAN: &str = ".human";
 /// Game directory of the dev server, inside the run directory.
 pub const SERVER_DIR: &str = "server";
 /// Ports the server takes when free; another free port otherwise.

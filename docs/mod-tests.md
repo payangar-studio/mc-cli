@@ -52,5 +52,5 @@ References live in `fabric/src/gametest/resources/templates/`. They are renders 
 - The verdict comes from the server's log: the player joined and is still there after `--ticks` (200 by default), or was refused with the expected message. A case with the mod also checks that each side with the mod loaded it.
 - Each case writes the server's log, the client's game directory and HeadlessMC's output under `runs/sides/<loader>/<case>/`.
 - What the mod's feature does in game is not part of the matrix: client gametests cover it, on a server that has the same mods.
-- Linux and macOS only: the client is stopped through its process group.
+- The client is stopped with the processes it started: through its process group on Linux and macOS, a job object on Windows.
 - CI does not run it: it starts real servers and clients and takes about 20 minutes. Run it locally before a release, and after changing `side`, the mod's network or its loaders.

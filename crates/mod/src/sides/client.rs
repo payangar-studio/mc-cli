@@ -189,12 +189,6 @@ impl Launcher {
         server: &str,
         log: &Path,
     ) -> Step<Game> {
-        if !cfg!(unix) {
-            return Err(
-                "the side matrix stops the client through its process group: Linux and macOS only"
-                    .into(),
-            );
-        }
         fs::create_dir_all(files).map_err(io_err("creating", files))?;
         fs::create_dir_all(game).map_err(io_err("creating", game))?;
         let config = files.join("config.properties");
@@ -225,7 +219,9 @@ impl Launcher {
     /// the shared Minecraft directory; this run's game directory; no prompt
     /// and no self-update.
     fn config(&self, game: &Path) -> String {
-        let value = |p: &Path| p.display().to_string().replace('\\', "\\\\");
+        // Forward slashes, which Java takes on Windows too: HeadlessMC
+        // unescapes the backslashes of a Windows path even when doubled.
+        let value = |p: &Path| p.display().to_string().replace('\\', "/");
         format!(
             "hmc.java.versions={}\nhmc.java.download=false\nhmc.files.mc={}\nhmc.files.game={}\n\
              hmc.files.game-for-each-version=false\nhmc.jline.enabled=false\nhmc.updater.enabled=false\n",
@@ -587,6 +583,25 @@ mod tests {
             "hmc.files.game=/runs/case/client",
             "hmc.files.game-for-each-version=false",
             "hmc.updater.enabled=false",
+        ] {
+            assert!(config.lines().any(|l| l == line), "{line} in {config}");
+        }
+    }
+
+    #[test]
+    fn config_writes_windows_paths_with_forward_slashes() {
+        let launcher = Launcher {
+            java: "java".into(),
+            java_home: r"C:\Program Files\jdk".into(),
+            jar: "headlessmc.jar".into(),
+            minecraft_dir: r"C:\cache\minecraft".into(),
+            minecraft: "26.3".into(),
+        };
+        let config = launcher.config(Path::new(r"C:\runs\client"));
+        for line in [
+            "hmc.java.versions=C:/Program Files/jdk",
+            "hmc.files.mc=C:/cache/minecraft",
+            "hmc.files.game=C:/runs/client",
         ] {
             assert!(config.lines().any(|l| l == line), "{line} in {config}");
         }

@@ -32,7 +32,7 @@ Each issue owns its command handler (`crates/modpack/src/cli/<command>.rs`, incl
 ## Conventions
 
 - Logs go to stderr through `tracing`; command output goes to stdout.
-- Machine locations (caches, data, config) come from the `directories` crate, never from hard-coded Linux paths, so that Windows follows without a rewrite.
+- Machine locations (caches, data, config) of the binaries come from `mc_core::dirs`, over the `directories` crate, never from hard-coded Linux paths, so that Windows follows without a rewrite. Its XDG variables apply on every platform: tests move these directories with them.
 - User-facing messages are in English.
 - Until a modpack or a mod is published with this CLI, a format change (repository files, instance state) ships without migration or backward compatibility; migrate the test pack and `payangar-studio/test-mod` by hand.
 

@@ -38,6 +38,8 @@ for bin in modpack mod; do
 done
 ```
 
+For Windows x86_64, each release also carries `<binary>-<version>-x86_64-pc-windows-msvc.zip`, holding `<binary>.exe`, with its `.sha256` to check against `Get-FileHash`.
+
 From source, with a Rust toolchain:
 
 ```sh

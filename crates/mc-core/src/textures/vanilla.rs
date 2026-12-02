@@ -158,7 +158,13 @@ fn download(version: &str, fetch: &dyn Fetch) -> Result<Sources> {
         )
     })?;
     let hash = &french.hash;
-    let french = bytes(fetch, &format!("{RESOURCES}/{}/{hash}", &hash[..2]))?;
+    let prefix = hash.get(..2).ok_or_else(|| {
+        Error::internal(
+            format!("the asset index of Minecraft {version} gives {FRENCH} the hash `{hash}`"),
+            "rerun the command; if it fails again, report it",
+        )
+    })?;
+    let french = bytes(fetch, &format!("{RESOURCES}/{prefix}/{hash}"))?;
     Ok(Sources { jar, french })
 }
 

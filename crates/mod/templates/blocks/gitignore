@@ -5,3 +5,5 @@ runs/
 # Default game directory of the loaders' dev runs, one per subproject.
 /*/run/
 .source/
+# Backups Krita writes next to a texture source on save.
+*.kra~

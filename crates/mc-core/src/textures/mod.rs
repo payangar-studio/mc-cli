@@ -24,7 +24,7 @@ pub struct NewSource {
     pub path: PathBuf,
     pub width: u32,
     pub height: u32,
-    /// PNGs loaded as layers, bottom first, above an empty `texture` layer.
+    /// PNGs loaded as layers, bottom first, under an empty `texture` layer.
     pub layers: Vec<PathBuf>,
     /// PNGs shown as reference images, beside the canvas.
     pub references: Vec<PathBuf>,

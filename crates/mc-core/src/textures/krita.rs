@@ -60,10 +60,12 @@ impl Krita {
                 "set HOME to the user's home directory",
             )
         })?;
+        // `preference_dir` is the config directory on Linux and
+        // `~/Library/Preferences` on macOS, where Krita keeps it.
         let kritarc = if cfg!(windows) {
             dirs.data_local_dir().join("kritarc")
         } else {
-            dirs.config_dir().join("kritarc")
+            dirs.preference_dir().join("kritarc")
         };
         let socket = if cfg!(windows) {
             "mc-cli-krita".to_owned()
@@ -219,6 +221,9 @@ impl Krita {
 
     /// Exports `path` to `png` with a Krita of its own, without a window.
     fn export_headless(&self, path: &Path, png: &Path) -> Result<()> {
+        // A PNG left by an earlier export must not pass for this one.
+        let modified = || fs::metadata(png).and_then(|m| m.modified()).ok();
+        let before = modified();
         let status = Command::new(&self.program)
             .arg(path)
             .arg("--export")
@@ -235,7 +240,7 @@ impl Krita {
                 )
                 .with_source(e)
             })?;
-        if !status.success() || !png.is_file() {
+        if !status.success() || modified().is_none() || modified() == before {
             return Err(Error::internal(
                 format!("Krita could not export {} ({status})", path.display()),
                 "open the file in Krita to check it, then rerun",
@@ -266,16 +271,17 @@ impl Editor for Krita {
             return Ok(());
         }
         // Krita has no call for reference images: they are written into the
-        // closed file, which is then opened again.
-        self.request(json!({"cmd": "close", "path": path}))?;
+        // closed file, which is then opened again, even when writing them
+        // failed, so that the person still gets the source.
         let pngs = source
             .references
             .iter()
             .map(|p| fs::read(p).context(format!("reading {}", p.display())))
             .collect::<Result<Vec<_>>>()?;
-        kra::add_references(&source.path, &pngs)?;
+        self.request(json!({"cmd": "close", "path": path}))?;
+        let added = kra::add_references(&source.path, &pngs);
         self.request(json!({"cmd": "open", "path": path}))?;
-        Ok(())
+        added
     }
 
     fn open(&self, path: &Path, index: &Path) -> Result<()> {

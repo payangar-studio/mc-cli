@@ -29,6 +29,8 @@ pub const GAP: u32 = 4;
 
 const MAINDOC: &str = "maindoc.xml";
 const LAYER_OPEN: &str = r#"<layer nodetype="referenceimages">"#;
+/// How the reference layer is found, whatever other attributes Krita gives it.
+const LAYER_TYPE: &str = r#"nodetype="referenceimages""#;
 
 /// Adds the PNGs `references` to the document at `kra`, right of its canvas,
 /// below the references it already has.
@@ -78,10 +80,16 @@ pub fn add_references(kra: &Path, references: &[Vec<u8>]) -> Result<()> {
         files.push((name, png));
         y += h + GAP;
     }
-    let xml = match xml.find(LAYER_OPEN) {
+    let xml = match xml.find(LAYER_TYPE) {
         Some(at) => {
-            let close = xml[at..].find("</layer>").ok_or_else(not_krita)? + at;
-            format!("{}{items}{}", &xml[..close], &xml[close..])
+            let end = xml[at..].find('>').ok_or_else(not_krita)? + at;
+            if xml[..end].ends_with('/') {
+                // An empty layer, written `<layer .../>`.
+                format!("{}>{items}</layer>{}", &xml[..end - 1], &xml[end + 1..])
+            } else {
+                let close = xml[end..].find("</layer>").ok_or_else(not_krita)? + end;
+                format!("{}{items}{}", &xml[..close], &xml[close..])
+            }
         }
         None => {
             let layers = xml.find("<layers>").ok_or_else(not_krita)? + "<layers>".len();
@@ -227,6 +235,31 @@ pub(crate) mod tests {
                 .filter(|n| n.starts_with("reference_images/"))
                 .count(),
             2
+        );
+    }
+
+    #[test]
+    fn a_reference_layer_saved_by_krita_is_found_by_its_type() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = kra(
+            dir.path(),
+            &DOC.replace(
+                "<layers>",
+                r#"<layers><layer name="refs" nodetype="referenceimages" visible="1"/>"#,
+            ),
+        );
+        add_references(&path, &[png(16, 16)]).unwrap();
+        let (_, xml) = read(&path);
+        assert_eq!(xml.matches(LAYER_TYPE).count(), 1, "{xml}");
+        assert!(
+            xml.contains(
+                r#"<layer name="refs" nodetype="referenceimages" visible="1"><referenceimage "#
+            ),
+            "{xml}"
+        );
+        assert!(
+            xml.contains(r#"width="16"/></layer><layer name="texture""#),
+            "{xml}"
         );
     }
 

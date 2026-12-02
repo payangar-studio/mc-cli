@@ -110,20 +110,27 @@ def cmd_state():
 
 
 def cmd_new(path, width, height, layers):
-    """A new transparent document at `path` with `layers` (PNG files, bottom
-    first) above the `texture` layer, shown, then saved."""
+    """A new document at `path`: `layers` (PNG files, bottom first) under an
+    empty `texture` layer, the active one, shown, then saved."""
     app = Krita.instance()
     doc = app.createDocument(width, height, Path(path).stem, "RGBA", "U8", "", 72.0)
-    # The default layer is opaque white: clear and rename it rather than
-    # replace it, as a removed layer races with Krita's thumbnail thread.
-    texture = doc.topLevelNodes()[0]
-    texture.setName("texture")
-    texture.setPixelData(bytes(width * height * 4), 0, 0, width, height)
-    for png in layers:
+    # The default layer is opaque white: clear and reuse it rather than
+    # remove it, as a removed layer races with Krita's thumbnail thread.
+    bottom = doc.topLevelNodes()[0]
+    bottom.setPixelData(bytes(width * height * 4), 0, 0, width, height)
+    bottom.setName("texture")
+    texture = bottom
+    for i, png in enumerate(layers):
         image, data = _image_bytes(QImage(png))
-        node = doc.createNode(Path(png).stem, "paintlayer")
+        node = bottom if i == 0 else doc.createNode(Path(png).stem, "paintlayer")
+        node.setName(Path(png).stem)
         node.setPixelData(data, 0, 0, image.width(), image.height())
-        doc.rootNode().addChildNode(node, None)
+        if i > 0:
+            doc.rootNode().addChildNode(node, None)
+    if layers:
+        texture = doc.createNode("texture", "paintlayer")
+        doc.rootNode().addChildNode(texture, None)
+    doc.setActiveNode(texture)
     app.activeWindow().addView(doc)
     _ready_to_draw(doc)
     # Saving before the view and Krita's jobs are done crashes Krita's

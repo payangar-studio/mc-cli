@@ -21,6 +21,10 @@ jobs:
     steps:
       - name: Create the draft release
         run: |
+          # A re-run finds the draft of the failed run and fills it again.
+          if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            exit 0
+          fi
           # A version with a suffix (v0.1.0-rc1) is a prerelease.
           prerelease=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then prerelease=(--prerelease); fi
@@ -56,7 +60,7 @@ jobs:
       - name: Add the archives to the draft release
         run: |
           mapfile -t assets < assets.txt
-          gh release upload "$GITHUB_REF_NAME" "${assets[@]}"
+          gh release upload "$GITHUB_REF_NAME" --clobber "${assets[@]}"
 
   windows:
     needs: draft
@@ -82,7 +86,7 @@ jobs:
       - name: Add the archives to the draft release
         run: |
           mapfile -t assets < assets.txt
-          gh release upload "$GITHUB_REF_NAME" "${assets[@]}"
+          gh release upload "$GITHUB_REF_NAME" --clobber "${assets[@]}"
 
   publish:
     needs: [linux, windows]

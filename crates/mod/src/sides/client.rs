@@ -720,7 +720,9 @@ mod tests {
     }
 
     /// A process that runs for a minute, its pid in the file `pid`; the
-    /// script then waits for it, or exits at once with `wait` false.
+    /// script then waits for it. With `wait` false, the process outlives the
+    /// script: on Windows the script exits at once, on Unix it exits on the
+    /// SIGTERM the process ignores.
     fn long_process(wait: bool) -> String {
         if cfg!(windows) {
             let script = "$p = Start-Process ping -ArgumentList '-n','60','127.0.0.1' -NoNewWindow -PassThru; \

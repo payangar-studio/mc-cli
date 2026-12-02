@@ -29,19 +29,23 @@ pub fn data_dir() -> Result<PathBuf> {
 }
 
 fn resolve(var: &str, platform: fn(&BaseDirs) -> &Path) -> Result<PathBuf> {
-    pick(std::env::var_os(var), || {
+    pick(var, std::env::var_os(var), || {
         BaseDirs::new().map(|dirs| platform(&dirs).to_owned())
     })
 }
 
-fn pick(var: Option<OsString>, platform: impl FnOnce() -> Option<PathBuf>) -> Result<PathBuf> {
-    if let Some(dir) = var.map(PathBuf::from).filter(|p| p.is_absolute()) {
+fn pick(
+    var: &str,
+    value: Option<OsString>,
+    platform: impl FnOnce() -> Option<PathBuf>,
+) -> Result<PathBuf> {
+    if let Some(dir) = value.map(PathBuf::from).filter(|p| p.is_absolute()) {
         return Ok(dir);
     }
     platform().ok_or_else(|| {
         Error::internal(
             "cannot find the user's home directory",
-            "set HOME to the user's home directory",
+            format!("set {var} to an absolute directory"),
         )
     })
 }
@@ -53,7 +57,9 @@ mod tests {
     #[test]
     fn an_absolute_variable_takes_precedence() {
         let dir = std::env::temp_dir().join("elsewhere");
-        let picked = pick(Some(dir.clone().into()), || Some(PathBuf::from("platform")));
+        let picked = pick("XDG_TEST", Some(dir.clone().into()), || {
+            Some(PathBuf::from("platform"))
+        });
         assert_eq!(picked.unwrap(), dir);
     }
 
@@ -61,14 +67,18 @@ mod tests {
     fn a_relative_or_missing_variable_leaves_the_platform_directory() {
         let platform = || Some(PathBuf::from("platform"));
         assert_eq!(
-            pick(Some("relative".into()), platform).unwrap(),
+            pick("XDG_TEST", Some("relative".into()), platform).unwrap(),
             PathBuf::from("platform")
         );
-        assert_eq!(pick(None, platform).unwrap(), PathBuf::from("platform"));
+        assert_eq!(
+            pick("XDG_TEST", None, platform).unwrap(),
+            PathBuf::from("platform")
+        );
     }
 
     #[test]
     fn no_home_is_an_error() {
-        assert!(pick(None, || None).is_err());
+        let err = pick("XDG_TEST", None, || None).unwrap_err();
+        assert!(err.hint().contains("XDG_TEST"));
     }
 }

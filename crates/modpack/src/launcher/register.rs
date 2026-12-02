@@ -107,16 +107,20 @@ impl Launcher for ModrinthApp {
 }
 
 /// Install locations to try after `PATH`: system packages, then the user's
-/// own executables.
+/// own executables. On Windows, the app's installer puts it in its own
+/// directory of the local app data, off `PATH`.
 fn known_locations() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if cfg!(target_os = "linux") {
         dirs.extend(["/usr/bin", "/usr/local/bin"].map(PathBuf::from));
     }
-    if let Some(user) =
-        directories::BaseDirs::new().and_then(|d| d.executable_dir().map(Into::into))
-    {
-        dirs.push(user);
+    if let Some(base) = directories::BaseDirs::new() {
+        if let Some(user) = base.executable_dir() {
+            dirs.push(user.to_owned());
+        }
+        if cfg!(windows) {
+            dirs.push(base.data_local_dir().join("Modrinth App"));
+        }
     }
     dirs
 }

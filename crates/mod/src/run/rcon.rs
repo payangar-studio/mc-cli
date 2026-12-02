@@ -28,10 +28,22 @@ pub fn command(port: u16, password: &str, command: &str) -> io::Result<String> {
         ));
     }
     send(&mut stream, 2, COMMAND, command)?;
-    // `stop` may close the connection before its answer.
-    Ok(receive(&mut stream)
-        .map(|(_, body)| body)
-        .unwrap_or_default())
+    // `stop` may close the connection before its answer; any other failure,
+    // such as no answer within the timeout, is an error.
+    match receive(&mut stream) {
+        Ok((_, body)) => Ok(body),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::UnexpectedEof
+                    | io::ErrorKind::ConnectionReset
+                    | io::ErrorKind::ConnectionAborted
+            ) =>
+        {
+            Ok(String::new())
+        }
+        Err(e) => Err(e),
+    }
 }
 
 fn send(stream: &mut TcpStream, id: i32, kind: i32, body: &str) -> io::Result<()> {

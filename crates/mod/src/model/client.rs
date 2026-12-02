@@ -146,6 +146,13 @@ impl ClientPrefs {
                     "write it as options.txt holds it, such as `guiScale = 3` or `lang = \"fr_fr\"`",
                 ));
             }
+            let multiline = matches!(value, toml::Value::String(s) if s.contains('\n'));
+            if key.contains(':') || key.contains('\n') || multiline {
+                return Err(Error::usage(
+                    format!("option `{key}` of {origin} cannot be written to options.txt"),
+                    "keep keys without `:` and values on one line",
+                ));
+            }
         }
         for (key, value) in [("width", self.width), ("height", self.height)] {
             if value == Some(0) {
@@ -233,6 +240,7 @@ mod tests {
             ("memory = \"G\"\n", "memory"),
             ("width = 0\n", "width"),
             ("[options]\nguiScale = [3]\n", "guiScale"),
+            ("[options]\nlang = \"a\\nb\"\n", "lang"),
             ("fullscreen = true\n", "fullscreen"),
         ] {
             std::fs::write(dir.path().join(FILE), text).unwrap();

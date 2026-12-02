@@ -56,6 +56,8 @@ pub const RCON_PORT: u16 = 25575;
 const SERVER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// How long the server gets to stop after `stop` before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(60);
+/// How long the dev server may take to open RCON after its `Done`.
+const RCON_START: Duration = Duration::from_secs(10);
 
 /// What a run takes.
 #[derive(Debug, Clone)]
@@ -518,14 +520,27 @@ fn start_server(root: &Path, plan: &Plan, ports: Ports) -> Result<Child> {
 
 /// Makes the player of a run a person plays an operator of the dev server in
 /// `dir`, or no longer one, through RCON. The player can play without it: a
-/// failure is a warning.
+/// failure is a warning. The server starts its RCON listener just after its
+/// `Done`: a refused connection is retried for a while.
 fn set_operator(dir: &Path, ports: Ports, human: &Human) {
     let command = human.op_command();
-    let sent = match files::rcon_password(dir) {
-        Some(password) => rcon::command(ports.rcon, &password, &command),
-        None => Err(std::io::Error::other(
-            "no RCON password in server.properties",
-        )),
+    let deadline = Instant::now() + RCON_START;
+    let sent = loop {
+        let sent = match files::rcon_password(dir) {
+            Some(password) => rcon::command(ports.rcon, &password, &command),
+            None => Err(std::io::Error::other(
+                "no RCON password in server.properties",
+            )),
+        };
+        match &sent {
+            Err(e)
+                if e.kind() == std::io::ErrorKind::ConnectionRefused
+                    && Instant::now() < deadline =>
+            {
+                thread::sleep(Duration::from_millis(200));
+            }
+            _ => break sent,
+        }
     };
     match sent {
         Ok(answer) => println!("`{command}` on the dev server: {answer}"),

@@ -26,8 +26,11 @@ mod run --human [--profile <name>] [--with <mod>]... [--loader <loader>] [--no-o
 - It starts a dev server, makes the player an operator, then starts the
   client, which joins the server. It blocks until the person closes the game,
   then stops the server: run it in the background.
-- Wait for the line `` `op <name>` on the dev server: `` in its output. The
-  name in that line is the player's: use it in the commands of step 3.
+- Wait for the line `` `op <name>` on the dev server: `` in its output
+  (`` `deop <name>` `` with `--no-op`). The name in that line is the
+  player's: use it in the commands of step 3. A warning that the command
+  could not run instead means the operator status is not the one asked:
+  send that command with `mod rcon` once the server answers.
 - The player is an operator by default. Pass `--no-op` only when the check
   needs a player without the operator status (permissions, what a regular
   player may or may not do).

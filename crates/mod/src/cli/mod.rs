@@ -14,6 +14,7 @@ pub mod rcon;
 pub mod run;
 pub mod setup;
 pub mod test;
+pub mod texture;
 pub mod update;
 
 /// CLI of the Minecraft mod socle.
@@ -59,6 +60,8 @@ pub enum Command {
     Run(run::Args),
     /// Send a command to the dev server of `mod run --server` or `--human`, through RCON
     Rcon(rcon::Args),
+    /// Prepare a texture a person draws in their editor, then export it into the mod's assets
+    Texture(texture::Args),
 }
 
 pub fn run(command: Command, ctx: &Context) -> Result<()> {
@@ -70,6 +73,7 @@ pub fn run(command: Command, ctx: &Context) -> Result<()> {
         Command::Test(args) => test::run(args, ctx),
         Command::Run(args) => run::run(args, ctx),
         Command::Rcon(args) => rcon::run(args, ctx),
+        Command::Texture(args) => texture::run(args, ctx),
     }
 }
 

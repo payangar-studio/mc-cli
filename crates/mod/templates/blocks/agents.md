@@ -8,6 +8,7 @@ This repository is a Minecraft mod managed with `mc-cli` (`mod` binary). Each Mi
 - `page/`: the project page on the platforms; `page/page.toml` holds the platform ids.
 - `changelogs/`: the release notes, one file per version, written by hand.
 - client.toml at the root, optional: the client preferences of `mod run --human` (player name, memory, window, game options), shared by everyone working on the mod; each person's own go in the `[client]` table of their machine configuration.
+- `art/textures/`: the sources of the textures drawn by a person, one `.kra` per texture, versioned; their PNGs are exported into the mod's assets.
 - `common/`, `fabric/`, `neoforge/`: the mod's code, one subproject per loader plus the shared code; a single-loader mod has only its loader's subproject.
 - Mixin configurations: in the resources of the subproject holding their mixins, named `<id>.mixins.json` (every loader), `<id>.fabric.mixins.json` or `<id>.neoforge.mixins.json` (one loader), `<id>.client.mixins.json` (Fabric client resources). The build declares only these names.
 - The socle, rewritten by `mod update`: `.mod/`, `build-logic/`, the Gradle wrapper and `settings.gradle.kts`, the socle's skills and agents, its workflows (`mod-` prefix) and this block.
@@ -22,6 +23,8 @@ This repository is a Minecraft mod managed with `mc-cli` (`mod` binary). Each Mi
 | Create a new mod repository, elsewhere | `mod init [dir]` |
 | Have a person play the mod to validate it, on a dev server they join as an operator; follow the `mod-human-validation` skill | `mod run --human [--profile <name>] [--no-op]` |
 | Send a command to that dev server, such as setting up a scene | `mod rcon <command>` |
+| Have a person draw a texture, prepared in their editor; follow the `mod-texture` skill | `mod texture open <texture> [--base <vanilla>]... [--reference <vanilla>]...` |
+| Write a drawn texture's PNG into the mod's assets | `mod texture export [<texture>]` |
 
 Every command runs without a terminal: a missing value is an error that names the argument to pass. Never pass `--force` without the user's go: it overwrites what they changed.
 

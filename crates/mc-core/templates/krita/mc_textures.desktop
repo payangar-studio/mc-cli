@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Service
+ServiceTypes=Krita/PythonPlugin
+X-KDE-Library=mc_textures
+X-Python-2-Compatible=false
+Name=Minecraft textures
+Comment=Vanilla textures and the bridge to mc-cli, which installs and updates this plugin

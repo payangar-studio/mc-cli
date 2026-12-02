@@ -21,3 +21,4 @@ pub mod resolve;
 pub mod secrets;
 pub mod server;
 pub mod socle;
+pub mod textures;

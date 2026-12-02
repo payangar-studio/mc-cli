@@ -13,23 +13,37 @@ const COMMAND: i32 = 2;
 const MAX_PACKET: i32 = 4096 + 10;
 const TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Sends `command` to the server's RCON on `localhost:port`.
-pub fn command(port: u16, password: &str, command: &str) -> io::Result<()> {
+/// Sends `command` to the server's RCON on `localhost:port`; returns the
+/// server's answer, empty when it closed the connection first.
+pub fn command(port: u16, password: &str, command: &str) -> io::Result<String> {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let mut stream = TcpStream::connect_timeout(&address, TIMEOUT)?;
     stream.set_read_timeout(Some(TIMEOUT))?;
     stream.set_write_timeout(Some(TIMEOUT))?;
     send(&mut stream, 1, LOGIN, password)?;
-    if receive(&mut stream)? == -1 {
+    if receive(&mut stream)?.0 == -1 {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             "the server refused the RCON password",
         ));
     }
     send(&mut stream, 2, COMMAND, command)?;
-    // `stop` may close the connection before its answer.
-    let _ = receive(&mut stream);
-    Ok(())
+    // `stop` may close the connection before its answer; any other failure,
+    // such as no answer within the timeout, is an error.
+    match receive(&mut stream) {
+        Ok((_, body)) => Ok(body),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::UnexpectedEof
+                    | io::ErrorKind::ConnectionReset
+                    | io::ErrorKind::ConnectionAborted
+            ) =>
+        {
+            Ok(String::new())
+        }
+        Err(e) => Err(e),
+    }
 }
 
 fn send(stream: &mut TcpStream, id: i32, kind: i32, body: &str) -> io::Result<()> {
@@ -44,8 +58,8 @@ fn send(stream: &mut TcpStream, id: i32, kind: i32, body: &str) -> io::Result<()
     stream.write_all(&packet)
 }
 
-/// Reads one packet; returns its id.
-fn receive(stream: &mut TcpStream) -> io::Result<i32> {
+/// Reads one packet; returns its id and its body.
+fn receive(stream: &mut TcpStream) -> io::Result<(i32, String)> {
     let mut length = [0; 4];
     stream.read_exact(&mut length)?;
     let length = i32::from_le_bytes(length);
@@ -57,7 +71,9 @@ fn receive(stream: &mut TcpStream) -> io::Result<i32> {
     }
     let mut rest = vec![0; length as usize];
     stream.read_exact(&mut rest)?;
-    Ok(i32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]))
+    let id = i32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]);
+    let body = String::from_utf8_lossy(&rest[8..rest.len() - 2]).into_owned();
+    Ok((id, body))
 }
 
 #[cfg(test)]
@@ -96,7 +112,11 @@ mod tests {
                     LOGIN => login_id.unwrap_or(id),
                     _ => id,
                 };
-                send(&mut stream, reply_id, 0, "").unwrap();
+                let body = match kind {
+                    COMMAND => format!("ran {}", got.last().unwrap().2),
+                    _ => String::new(),
+                };
+                send(&mut stream, reply_id, 0, &body).unwrap();
             }
         });
         (port, handle)
@@ -105,7 +125,7 @@ mod tests {
     #[test]
     fn logs_in_then_sends_the_command() {
         let (port, handle) = server(None);
-        command(port, "secret", "stop").unwrap();
+        assert_eq!(command(port, "secret", "stop").unwrap(), "ran stop");
         assert_eq!(
             handle.join().unwrap(),
             [

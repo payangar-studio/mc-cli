@@ -98,6 +98,12 @@ pub fn rcon_password(dir: &Path) -> Option<String> {
     get(&text, '=', "rcon.password").filter(|p| !p.is_empty())
 }
 
+/// The RCON port of the server in `dir`.
+pub fn rcon_port(dir: &Path) -> Option<u16> {
+    let text = fs::read_to_string(dir.join("server.properties")).ok()?;
+    get(&text, '=', "rcon.port")?.parse().ok()
+}
+
 /// The value of `key` in a `key<sep>value` file.
 fn get(text: &str, sep: char, key: &str) -> Option<String> {
     text.lines().find_map(|line| {

@@ -7,6 +7,7 @@ This repository is a Minecraft mod managed with `mc-cli` (`mod` binary). Each Mi
 - `mod.toml`: the mod's identity and contract (id, package, side, loaders, license, dependencies). The build fills the loader metadata and the publication from it: declare a dependency there, once.
 - `page/`: the project page on the platforms; `page/page.toml` holds the platform ids.
 - `changelogs/`: the release notes, one file per version, written by hand.
+- client.toml at the root, optional: the client preferences of `mod run --human` (player name, memory, window, game options), shared by everyone working on the mod; each person's own go in the `[client]` table of their machine configuration.
 - `common/`, `fabric/`, `neoforge/`: the mod's code, one subproject per loader plus the shared code; a single-loader mod has only its loader's subproject.
 - Mixin configurations: in the resources of the subproject holding their mixins, named `<id>.mixins.json` (every loader), `<id>.fabric.mixins.json` or `<id>.neoforge.mixins.json` (one loader), `<id>.client.mixins.json` (Fabric client resources). The build declares only these names.
 - The socle, rewritten by `mod update`: `.mod/`, `build-logic/`, the Gradle wrapper and `settings.gradle.kts`, the socle's skills and agents, its workflows (`mod-` prefix) and this block.
@@ -19,6 +20,8 @@ This repository is a Minecraft mod managed with `mc-cli` (`mod` binary). Each Mi
 | Port the mod to another Minecraft version, on a new branch; then follow the `mod-port` skill | `mod port <version>` |
 | Configure the GitHub repository once the version branch is pushed: ruleset of the release tags, vault variables, CODEOWNERS, default branch, design page | `mod setup [--no-github]` |
 | Create a new mod repository, elsewhere | `mod init [dir]` |
+| Have a person play the mod to validate it, on a dev server they join as an operator; follow the `mod-human-validation` skill | `mod run --human [--profile <name>] [--no-op]` |
+| Send a command to that dev server, such as setting up a scene | `mod rcon <command>` |
 
 Every command runs without a terminal: a missing value is an error that names the argument to pass. Never pass `--force` without the user's go: it overwrites what they changed.
 
@@ -39,6 +42,7 @@ Every command runs without a terminal: a missing value is an error that names th
 ### Building an issue
 
 - Before coding, open a draft pull request that closes the issue (`Closes #N`). Its description is the checklist of the steps and the proof, written from the issue and the design.
+- A box that needs a person's judgment in game is checked only on their word, through the `mod-human-validation` skill.
 - Check each box once done; strike a box dropped on purpose and say why. Mark the pull request ready only once every box is checked or struck.
 
 ### Sides

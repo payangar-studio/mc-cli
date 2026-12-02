@@ -59,6 +59,8 @@ extensions.configure<NeoForgeExtension> {
             client()
             loadedMods.set(listOf(main))
             programArguments.addAll(joinServerArgs)
+            programArguments.addAll(playerArgs)
+            jvmArguments.addAll(playerJvmArgs)
         }
         register("server") {
             server()

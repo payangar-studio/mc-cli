@@ -3,7 +3,9 @@
 // What `mod run` passes to the build, as Gradle properties: the game directory
 // of the run (`mod.runDir`, absolute: `runs/<profile>/`) and, with
 // `mod run --server`, the server the client joins (`mod.joinServer`,
-// `host:port`). Without them, the runs keep the loaders' defaults.
+// `host:port`). With `mod run --human`, the client's player name, maximum
+// heap and window size (`mod.username`, `mod.memory`, `mod.width`,
+// `mod.height`). Without them, the runs keep the loaders' defaults.
 //
 // The mod's CI passes `mod.testProfile`, the run directory of a test profile
 // that `mod run --prepare-only --server` filled: the Fabric gametests then
@@ -24,6 +26,18 @@ val Project.joinServerArgs: List<String>
     get() = (findProperty("mod.joinServer") as String?)?.takeIf { it.isNotBlank() }
         ?.let { listOf("--quickPlayMultiplayer", it) }
         ?: emptyList()
+
+private fun Project.runProperty(name: String): String? =
+    (findProperty(name) as String?)?.takeIf { it.isNotBlank() }
+
+/** Program arguments of the client run of `mod run --human`: player name and window size. */
+val Project.playerArgs: List<String>
+    get() = listOf("mod.username" to "--username", "mod.width" to "--width", "mod.height" to "--height")
+        .flatMap { (property, arg) -> runProperty(property)?.let { listOf(arg, it) } ?: emptyList() }
+
+/** JVM arguments of the client run of `mod run --human`: its maximum heap. */
+val Project.playerJvmArgs: List<String>
+    get() = runProperty("mod.memory")?.let { listOf("-Xmx$it") } ?: emptyList()
 
 /**
  * Before the client run in the game directory `dir` of `mod run`: gives the

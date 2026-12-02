@@ -51,6 +51,8 @@ extensions.configure<LoomGradleExtensionAPI> {
     }
     runs.named("client") {
         programArgs(joinServerArgs)
+        programArgs(playerArgs)
+        vmArgs(playerJvmArgs)
     }
 }
 modRunDir?.let { dir ->

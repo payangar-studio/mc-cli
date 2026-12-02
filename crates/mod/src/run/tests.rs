@@ -148,6 +148,7 @@ fn plan(dir: &Path, mods: &[&str], packs: &[&str], server: bool) -> Plan {
         local: dir.join("local"),
         options: vec![("renderDistance".into(), "8".into())],
         server,
+        human: None,
     }
 }
 
@@ -683,6 +684,90 @@ esac
         [(3, password), (2, "stop".to_owned())],
         "RCON login, then `stop`"
     );
+}
+
+/// A run a person plays: the client gets the player's name, memory and
+/// window, and the player is made an operator, or no longer one, before the
+/// client starts.
+#[test]
+fn a_human_run_passes_the_preferences_and_sets_the_operator() {
+    for (op, command) in [(true, "op Alice"), (false, "deop Alice")] {
+        let api = Api::new();
+        let (tmp, root) = repo();
+        let calls = tmp.path().join("calls");
+        common::write_executable(
+            &root.join("gradlew"),
+            &format!(
+                r#"#!/bin/sh
+echo "$@" >> '{calls}'
+for arg in "$@"; do
+  case "$arg" in -Pmod.runDir=*) dir="${{arg#-Pmod.runDir=}}" ;; esac
+done
+mkdir -p "$dir/logs"
+case "$1" in
+  *runServer)
+    sleep 60 &
+    echo $! > "$dir/server.pid"
+    echo '[12:00:00] [Server thread/INFO] (Minecraft) Done (1.0s)! For help, type "help"' > "$dir/logs/latest.log"
+    wait ;;
+esac
+"#,
+                calls = calls.display()
+            ),
+        );
+        let dir = root.join(RUNS).join("human");
+        let mut plan = plan(&dir, &[], &[], true);
+        plan.human = Some(Human {
+            username: "Alice".into(),
+            op,
+            memory: Some("6G".into()),
+            width: Some(1600),
+            height: None,
+        });
+        let ports = prepare(&plan, &pack(), &api.registry()).unwrap().unwrap();
+
+        // The server's RCON: records each command, stops the server on `stop`.
+        let listener = std::net::TcpListener::bind(("127.0.0.1", ports.rcon)).unwrap();
+        let pid_file = dir.join("server/server.pid");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            loop {
+                let (mut stream, _) = listener.accept().unwrap();
+                let (id, _, _) = rcon_packet(&mut stream);
+                rcon_reply(&mut stream, id, 2);
+                let (id, _, body) = rcon_packet(&mut stream);
+                if body == "stop" {
+                    let pid = fs::read_to_string(&pid_file).unwrap();
+                    Command::new("kill").arg(pid.trim()).status().unwrap();
+                }
+                rcon_reply(&mut stream, id, 0);
+                tx.send(body.clone()).unwrap();
+                if body == "stop" {
+                    return;
+                }
+            }
+        });
+
+        launch(&root, &plan, Some(ports)).unwrap();
+
+        let received: Vec<_> = rx.iter().collect();
+        assert_eq!(received, [command, "stop"]);
+        let client = fs::read_to_string(&calls)
+            .unwrap()
+            .lines()
+            .find(|l| l.contains("runClient"))
+            .unwrap()
+            .to_owned();
+        assert_eq!(
+            client,
+            format!(
+                ":fabric:runClient -Pmod.runDir={} -Pmod.joinServer=localhost:{} \
+                 -Pmod.username=Alice -Pmod.memory=6G -Pmod.width=1600",
+                dir.display(),
+                ports.game
+            )
+        );
+    }
 }
 
 #[test]

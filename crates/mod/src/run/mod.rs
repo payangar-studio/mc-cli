@@ -13,10 +13,12 @@
 //!   server, it first starts the loader's dev server in `<run dir>/server/`,
 //!   waits for its `Done`, then has the client join it
 //!   (`-Pmod.joinServer`, `--quickPlayMultiplayer`), and stops it through
-//!   RCON when the client exits.
+//!   RCON when the client exits. A run a person plays (`--human`) also
+//!   passes the player's name, window and memory, and makes the player an
+//!   operator through RCON, or no longer one.
 
 pub mod files;
-mod rcon;
+pub mod rcon;
 #[cfg(test)]
 mod tests;
 
@@ -45,6 +47,9 @@ pub const RUNS: &str = "runs";
 /// Run directory of a one-shot run, emptied at its start: a profile name
 /// cannot start with a dot.
 pub const ONE_SHOT: &str = ".one-shot";
+/// Run directory of a human run, emptied at its start, profile or not: the
+/// person's preferences reach no other run.
+pub const HUMAN: &str = ".human";
 /// Game directory of the dev server, inside the run directory.
 pub const SERVER_DIR: &str = "server";
 /// Ports the server takes when free; another free port otherwise.
@@ -54,6 +59,8 @@ pub const RCON_PORT: u16 = 25575;
 const SERVER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// How long the server gets to stop after `stop` before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(60);
+/// How long the dev server may take to open RCON after its `Done`.
+const RCON_START: Duration = Duration::from_secs(10);
 
 /// What a run takes.
 #[derive(Debug, Clone)]
@@ -69,6 +76,43 @@ pub struct Plan {
     pub options: Vec<(String, String)>,
     /// Whether to start a dev server and join it.
     pub server: bool,
+    /// The player, for a run a person plays.
+    pub human: Option<Human>,
+}
+
+/// The player of a run a person plays (`mod run --human`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Human {
+    pub username: String,
+    /// Whether the player is an operator of the dev server.
+    pub op: bool,
+    /// The client's maximum heap, as `-Xmx` takes it.
+    pub memory: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+impl Human {
+    /// The Gradle properties of the client run (`Runs.kt`).
+    fn properties(&self) -> Vec<String> {
+        let mut properties = vec![format!("-Pmod.username={}", self.username)];
+        if let Some(memory) = &self.memory {
+            properties.push(format!("-Pmod.memory={memory}"));
+        }
+        if let Some(width) = self.width {
+            properties.push(format!("-Pmod.width={width}"));
+        }
+        if let Some(height) = self.height {
+            properties.push(format!("-Pmod.height={height}"));
+        }
+        properties
+    }
+
+    /// The server command that gives the player the operator status asked.
+    fn op_command(&self) -> String {
+        let command = if self.op { "op" } else { "deop" };
+        format!("{command} {}", self.username)
+    }
 }
 
 /// The platforms `mod run` resolves from: Modrinth and GitHub releases.
@@ -393,10 +437,16 @@ pub fn launch(root: &Path, plan: &Plan, ports: Option<Ports>) -> Result<()> {
         Some(ports) => {
             let server = start_server(root, plan, ports)?;
             client.arg(format!("-Pmod.joinServer=localhost:{}", ports.game));
+            if let Some(human) = &plan.human {
+                set_operator(&plan.dir.join(SERVER_DIR), ports, human);
+            }
             Some(server)
         }
         None => None,
     };
+    if let Some(human) = &plan.human {
+        client.args(human.properties());
+    }
     println!("Run directory: {}", plan.dir.display());
     let status = client.status();
     if let (Some(mut server), Some(ports)) = (server, ports) {
@@ -471,6 +521,36 @@ fn start_server(root: &Path, plan: &Plan, ports: Ports) -> Result<Child> {
     Ok(child)
 }
 
+/// Makes the player of a run a person plays an operator of the dev server in
+/// `dir`, or no longer one, through RCON. The player can play without it: a
+/// failure is a warning. The server starts its RCON listener just after its
+/// `Done`: a refused connection is retried for a while.
+fn set_operator(dir: &Path, ports: Ports, human: &Human) {
+    let command = human.op_command();
+    let deadline = Instant::now() + RCON_START;
+    let sent = loop {
+        let sent = match files::rcon_password(dir) {
+            Some(password) => rcon::command(ports.rcon, &password, &command),
+            None => Err(std::io::Error::other(
+                "no RCON password in server.properties",
+            )),
+        };
+        match &sent {
+            Err(e)
+                if e.kind() == std::io::ErrorKind::ConnectionRefused
+                    && Instant::now() < deadline =>
+            {
+                thread::sleep(Duration::from_millis(200));
+            }
+            _ => break sent,
+        }
+    };
+    match sent {
+        Ok(answer) => println!("`{command}` on the dev server: {answer}"),
+        Err(e) => tracing::warn!("cannot run `{command}` on the dev server through RCON ({e})"),
+    }
+}
+
 /// Stops the dev server whose Gradle wrapper is `server`: `stop` through RCON,
 /// which saves the world, then waits for the wrapper to exit. Killing the
 /// wrapper is the fallback, when RCON fails or the server does not stop in
@@ -483,7 +563,7 @@ fn stop_server(server: &mut Child, dir: &Path, ports: Ports) {
         )),
     };
     match sent {
-        Ok(()) => {
+        Ok(_) => {
             let deadline = Instant::now() + STOP_GRACE;
             while Instant::now() < deadline {
                 if let Ok(Some(_)) = server.try_wait() {

@@ -1,7 +1,8 @@
 //! The machine configuration, shared by every binary:
 //! `<user config dir>/minecraft/config.toml`.
 //!
-//! It holds the author identity (`[identity]`) and, later, preferences. Only
+//! It holds the author identity (`[identity]`) and the binaries' preferences,
+//! each in its own table that only its binary reads. Only
 //! the `init` of a project reads the identity, as defaults of its arguments,
 //! and copies the values into the project: CI and other machines never depend
 //! on this file.

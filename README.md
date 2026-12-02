@@ -135,7 +135,8 @@ A missing file keeps its entry, with a warning: not installed here is not remove
 | `mod update [--force]` | Brings the repository's socle to this CLI's version. Stops on socle files edited by hand, unless `--force`. |
 | `mod setup [--no-github] [--vault-url] [--identity-id]` | Configures the mod's GitHub repository: ruleset of the release tags, vault variables, `CODEOWNERS`, default branch, and the `design` branch pushed and served by GitHub Pages. |
 | `mod port <minecraft>` | Ports the mod to another Minecraft version: writes the versions pinned for it, then creates and switches to a branch named after it. Commits nothing. |
-| `mod run [--profile] [--with]... [--pack]... [--loader] [--server] [--prepare-only]` | Runs the mod in the dev client, alone, with extra mods and resource packs, or with a versioned test profile; `--server` adds a dedicated dev server the client joins. See [`docs/mod-run.md`](docs/mod-run.md). |
+| `mod run [--profile] [--with]... [--pack]... [--loader] [--server] [--human [--no-op]] [--prepare-only]` | Runs the mod in the dev client, alone, with extra mods and resource packs, or with a versioned test profile; `--server` adds a dedicated dev server the client joins; `--human` is the run a person plays to validate the mod, joined as an operator, with the client preferences of `client.toml` and of the [machine configuration](#machine-configuration). See [`docs/mod-run.md`](docs/mod-run.md). |
+| `mod rcon [--profile] <command>` | Sends a command to the dev server of `mod run --human`, or of a profile's `mod run --server`, and prints its answer. See [`docs/mod-run.md`](docs/mod-run.md#human-validation). |
 | `mod test [--loader]... [--case]... [--ticks]` | Runs the side matrix: a dedicated server and a client with different mod sets, for each loader of the mod. Linux and macOS only; about 20 minutes, so the mod's CI does not run it. See [`docs/mod-tests.md`](docs/mod-tests.md#side-matrix). |
 
 Each Minecraft version of a mod lives on its own branch, named after the version. The `design` branch is an orphan branch holding the mod's design, as Markdown for agents and as a wiki of pages for people; the `mod-wiki-design` skill builds the pages.
@@ -157,7 +158,7 @@ Errors say what happened and what to do. `-v` and `-q` set how much is logged on
 
 ### Machine configuration
 
-`<user config dir>/minecraft/config.toml`, shared by every binary, holds the defaults of `init` under `[identity]`: `author` for `modpack init`, `package` for `mod init`.
+`<user config dir>/minecraft/config.toml`, shared by every binary, holds the defaults of `init` under `[identity]`: `author` for `modpack init`, `package` for `mod init`. Under `[client]`, it holds the person's client preferences for `mod run --human` (see [`docs/mod-run.md`](docs/mod-run.md#human-validation)).
 
 ### Secrets
 

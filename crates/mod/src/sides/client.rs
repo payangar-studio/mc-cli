@@ -31,9 +31,9 @@ const STOP_GRACE: Duration = Duration::from_secs(30);
 const KILL_WAIT: Duration = Duration::from_secs(10);
 
 /// The process groups of the clients still running, for [`kill_running`].
-static RUNNING: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+static RUNNING: Mutex<Vec<group::Id>> = Mutex::new(Vec::new());
 
-fn running() -> MutexGuard<'static, Vec<u32>> {
+fn running() -> MutexGuard<'static, Vec<group::Id>> {
     RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -42,7 +42,7 @@ fn running() -> MutexGuard<'static, Vec<u32>> {
 /// quits by itself.
 pub fn kill_running() {
     for group in running().drain(..) {
-        signal_group(group, "KILL");
+        group::signal(group, group::Signal::Kill);
     }
 }
 
@@ -239,6 +239,7 @@ impl Launcher {
 /// A launched client. Stopped when dropped.
 pub struct Game {
     child: Child,
+    group: group::Group,
     log: PathBuf,
     stopped: bool,
     /// How long the client gets to stop before it is killed.
@@ -251,14 +252,19 @@ impl Game {
         let out = fs::File::create(log).map_err(io_err("creating", log))?;
         let err = out.try_clone().map_err(io_err("opening", log))?;
         command.stdin(Stdio::null()).stdout(out).stderr(err);
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut command, 0);
-        let child = command
+        group::prepare(&mut command);
+        let mut child = command
             .spawn()
             .map_err(|e| format!("cannot start HeadlessMC: {e}"))?;
-        running().push(child.id());
+        let group = group::attach(&child).map_err(|e| {
+            let _ = child.kill();
+            let _ = child.wait();
+            format!("cannot track the processes of HeadlessMC: {e}")
+        })?;
+        running().push(group.id());
         Ok(Game {
             child,
+            group,
             log: log.to_owned(),
             stopped: false,
             grace: STOP_GRACE,
@@ -299,22 +305,24 @@ impl Game {
     /// the process group stops HeadlessMC and the game it started, which then
     /// leaves the server as a player who quits. The game can outlive
     /// HeadlessMC: what is left of the group is killed after a grace period.
+    /// On Windows nothing asks a Java console process to quit: the client is
+    /// killed at once, and the server sees it disconnect.
     pub fn stop(&mut self) {
         if self.stopped {
             return;
         }
         self.stopped = true;
-        let group = self.child.id();
+        let group = self.group.id();
         if !self.group_gone_within(Duration::ZERO) {
-            signal_group(group, "TERM");
+            group::signal(group, group::Signal::Term);
             if !self.group_gone_within(self.grace) {
                 tracing::warn!(
                     "the client did not stop within {}s, killed",
                     self.grace.as_secs()
                 );
-                signal_group(group, "KILL");
+                group::signal(group, group::Signal::Kill);
                 if !self.group_gone_within(KILL_WAIT) {
-                    tracing::warn!("the client's process group {group} still runs after SIGKILL");
+                    tracing::warn!("processes of the client still run after being killed");
                 }
             }
         }
@@ -327,7 +335,7 @@ impl Game {
         loop {
             // HeadlessMC, once reaped, no longer counts in its group.
             let _ = self.child.try_wait();
-            if !signal_group(self.child.id(), "0") {
+            if !group::alive(self.group.id()) {
                 return true;
             }
             if Instant::now() >= deadline {
@@ -358,16 +366,164 @@ fn crash(output: &str) -> Option<String> {
     })
 }
 
-/// Sends `signal` to the process group `group`; `0` checks that the group
-/// still has a process. Whether it reached one.
-fn signal_group(group: u32, signal: &str) -> bool {
-    Command::new("kill")
-        .arg(format!("-{signal}"))
-        .arg("--")
-        .arg(format!("-{group}"))
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+/// The processes of a client: HeadlessMC and the game it starts, which can
+/// outlive it. On Unix, the process group HeadlessMC leads; on Windows, a job
+/// object HeadlessMC is put in, which the processes it starts join.
+mod group {
+    #[cfg(unix)]
+    pub use unix::*;
+    #[cfg(windows)]
+    pub use windows::*;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Signal {
+        Term,
+        Kill,
+    }
+
+    #[cfg(unix)]
+    mod unix {
+        use std::process::{Child, Command, Stdio};
+
+        use super::Signal;
+
+        /// A process group, by the pid of its leader.
+        pub type Id = u32;
+
+        pub struct Group(Id);
+
+        impl Group {
+            pub fn id(&self) -> Id {
+                self.0
+            }
+        }
+
+        /// Makes the command lead its own process group.
+        pub fn prepare(command: &mut Command) {
+            std::os::unix::process::CommandExt::process_group(command, 0);
+        }
+
+        pub fn attach(child: &Child) -> std::io::Result<Group> {
+            Ok(Group(child.id()))
+        }
+
+        pub fn signal(group: Id, signal: Signal) -> bool {
+            kill(
+                group,
+                match signal {
+                    Signal::Term => "TERM",
+                    Signal::Kill => "KILL",
+                },
+            )
+        }
+
+        /// Whether the group still has a process.
+        pub fn alive(group: Id) -> bool {
+            kill(group, "0")
+        }
+
+        /// Sends `signal` to the group. Whether it reached a process.
+        fn kill(group: Id, signal: &str) -> bool {
+            Command::new("kill")
+                .arg(format!("-{signal}"))
+                .arg("--")
+                .arg(format!("-{group}"))
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        }
+    }
+
+    #[cfg(windows)]
+    mod windows {
+        use std::ffi::c_void;
+        use std::os::windows::io::AsRawHandle;
+        use std::process::{Child, Command};
+
+        use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows_sys::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
+            QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
+        };
+
+        use super::Signal;
+
+        /// A job object, by its handle, kept as an integer to be shared
+        /// between threads.
+        pub type Id = usize;
+
+        /// Owns the job's handle. Closing it kills what is left in the job,
+        /// so that the clients never outlive the CLI.
+        pub struct Group(Id);
+
+        impl Group {
+            pub fn id(&self) -> Id {
+                self.0
+            }
+        }
+
+        impl Drop for Group {
+            fn drop(&mut self) {
+                // SAFETY: the handle comes from `CreateJobObjectW` and is
+                // closed only here.
+                unsafe { CloseHandle(self.0 as HANDLE) };
+            }
+        }
+
+        /// Nothing to set before the start: the process joins its job right
+        /// after, before HeadlessMC has started the game.
+        pub fn prepare(_command: &mut Command) {}
+
+        pub fn attach(child: &Child) -> std::io::Result<Group> {
+            // SAFETY: plain Win32 calls on a handle this function owns and on
+            // the child's handle, which `child` keeps open.
+            unsafe {
+                let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if job.is_null() {
+                    return Err(std::io::Error::last_os_error());
+                }
+                let group = Group(job as Id);
+                let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+                limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let set = SetInformationJobObject(
+                    job,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const limits).cast::<c_void>(),
+                    size_of_val(&limits) as u32,
+                );
+                if set == 0 || AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) == 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(group)
+            }
+        }
+
+        /// Windows has no signal a Java console process quits on: both end
+        /// every process of the job.
+        pub fn signal(group: Id, _signal: Signal) -> bool {
+            // SAFETY: `group` is the handle of a live `Group`.
+            unsafe { TerminateJobObject(group as HANDLE, 1) != 0 }
+        }
+
+        /// Whether the job still has a process.
+        pub fn alive(group: Id) -> bool {
+            let mut info = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+            // SAFETY: `group` is the handle of a live `Group`, and `info` is
+            // the structure this information class fills.
+            let read = unsafe {
+                QueryInformationJobObject(
+                    group as HANDLE,
+                    JobObjectBasicAccountingInformation,
+                    (&raw mut info).cast::<c_void>(),
+                    size_of_val(&info) as u32,
+                    std::ptr::null_mut(),
+                )
+            };
+            read != 0 && info.ActiveProcesses > 0
+        }
+    }
 }
 
 /// Whether `path` is the pinned HeadlessMC jar.
@@ -507,13 +663,31 @@ mod tests {
             .success()
     }
 
-    /// A client that runs `script`, which writes the pid of a process of its
-    /// group to the file `pid` in `dir`, with a short grace period. Returns
-    /// that pid once written.
-    #[cfg(unix)]
+    /// Whether the process `pid` still runs.
+    #[cfg(windows)]
+    fn alive(pid: &str) -> bool {
+        let out = Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""))
+    }
+
+    /// A client that runs `script` in the shell of the platform (`sh`, or
+    /// PowerShell on Windows), which writes the pid of a process it started
+    /// to the file `pid` in `dir`, with a short grace period. Returns that
+    /// pid once written.
     fn game_with_a_process(dir: &Path, script: &str) -> (Game, String) {
-        let mut command = Command::new("sh");
-        command.arg("-c").arg(script).current_dir(dir);
+        let mut command = if cfg!(windows) {
+            let mut powershell = Command::new("powershell");
+            powershell.args(["-NoProfile", "-Command"]);
+            powershell
+        } else {
+            let mut sh = Command::new("sh");
+            sh.arg("-c");
+            sh
+        };
+        command.arg(script).current_dir(dir);
         let mut game = Game::spawn(command, &dir.join("client.log")).unwrap();
         game.grace = Duration::from_secs(1);
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -530,14 +704,33 @@ mod tests {
         (game, pid)
     }
 
+    /// A process that runs for a minute, its pid in the file `pid`; the
+    /// script then waits for it, or exits at once with `wait` false.
+    fn long_process(wait: bool) -> String {
+        if cfg!(windows) {
+            let script = "$p = Start-Process ping -ArgumentList '-n','60','127.0.0.1' -NoNewWindow -PassThru; \
+                          Set-Content -Path pid -Value $p.Id";
+            if wait {
+                format!("{script}; Wait-Process -Id $p.Id")
+            } else {
+                script.to_owned()
+            }
+        } else if wait {
+            "sleep 60 & echo $! > pid; wait".to_owned()
+        } else {
+            // HeadlessMC exits on SIGTERM while the game it started ignores it.
+            "sh -c 'trap \"\" TERM; while :; do sleep 0.1; done' & echo $! > pid; wait".to_owned()
+        }
+    }
+
     /// An interrupted run kills the clients it launched, which Ctrl-C does
     /// not reach in their own process group.
-    #[cfg(unix)]
     #[test]
     fn an_interrupted_run_kills_its_clients() {
         let _games = serial();
         let dir = tempfile::tempdir().unwrap();
-        let (mut game, pid) = game_with_a_process(dir.path(), "sleep 60 & echo $! > pid; wait");
+        let (mut game, pid) = game_with_a_process(dir.path(), &long_process(true));
+        assert!(alive(&pid), "the process never ran");
         kill_running();
         let deadline = Instant::now() + Duration::from_secs(5);
         while alive(&pid) || game.exited().is_none() {
@@ -546,17 +739,15 @@ mod tests {
         }
     }
 
-    /// HeadlessMC exits on SIGTERM while the game it started ignores it: the
-    /// game is killed with the group.
-    #[cfg(unix)]
+    /// The game outlives HeadlessMC (on Unix, it ignores the SIGTERM
+    /// HeadlessMC exits on; on Windows, HeadlessMC is gone already): the game
+    /// is killed with the group.
     #[test]
     fn stopping_kills_the_game_that_outlives_headlessmc() {
         let _games = serial();
         let dir = tempfile::tempdir().unwrap();
-        let (mut game, pid) = game_with_a_process(
-            dir.path(),
-            "sh -c 'trap \"\" TERM; while :; do sleep 0.1; done' & echo $! > pid; wait",
-        );
+        let (mut game, pid) = game_with_a_process(dir.path(), &long_process(false));
+        assert!(alive(&pid), "the process never ran");
         game.stop();
         let deadline = Instant::now() + Duration::from_secs(5);
         while alive(&pid) {

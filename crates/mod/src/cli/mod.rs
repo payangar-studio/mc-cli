@@ -10,6 +10,7 @@ use crate::error::Result;
 
 pub mod init;
 pub mod port;
+pub mod rcon;
 pub mod run;
 pub mod setup;
 pub mod test;
@@ -56,6 +57,8 @@ pub enum Command {
     Test(test::Args),
     /// Run the mod in the game, with extra mods and resource packs from Modrinth
     Run(run::Args),
+    /// Send a command to the dev server of `mod run --server` or `--human`, through RCON
+    Rcon(rcon::Args),
 }
 
 pub fn run(command: Command, ctx: &Context) -> Result<()> {
@@ -66,6 +69,7 @@ pub fn run(command: Command, ctx: &Context) -> Result<()> {
         Command::Port(args) => port::run(args, ctx),
         Command::Test(args) => test::run(args, ctx),
         Command::Run(args) => run::run(args, ctx),
+        Command::Rcon(args) => rcon::run(args, ctx),
     }
 }
 

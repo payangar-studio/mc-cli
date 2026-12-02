@@ -41,6 +41,37 @@ The resource packs are enabled in `options.txt` (`resourcePacks`), after the pac
 
 `--server` starts the loader's dev server in `<run dir>/server/` and waits for its `Done`, then starts the client with `--quickPlayMultiplayer`. The server listens on this machine only (`server-ip=127.0.0.1`), in offline mode, without whitelist, on port 25565 (another free port when it is taken). RCON is on, port 25575 by default, with a password generated once and kept in `<run dir>/server/server.properties`. The server's Gradle output goes to `<run dir>/server/gradle.log`, its log to `<run dir>/server/logs/latest.log`. Closing the client stops the server, through RCON (`stop`, which saves the world). Mods Modrinth marks client-only stay out of the server, server-only ones out of the client.
 
+## Human validation
+
+`--human` is the run a person plays to validate the mod: `--server`, plus the player made an operator of the dev server, through RCON, before the client joins, and the person's client preferences. `--no-op` makes the player join without the operator status (running `deop`, since a kept world remembers its operators), for a check that needs a regular player. The socle's `mod-human-validation` skill has the agent prepare the run, set up the scene and gather the verdict.
+
+```sh
+mod run --human                             # the mod alone, in runs/.one-shot/
+mod run --human --profile sodium            # with a test profile, its world kept
+mod run --human --no-op                     # the player is not an operator
+mod rcon give Player diamond_sword          # a command on the dev server of the one-shot run
+mod rcon --profile sodium time set night    # on the dev server of runs/sodium/
+```
+
+The preferences come from two files, each key of the project's taking over the person's, and the options of a test profile over both:
+
+- `client.toml` at the repository root, versioned: the project's;
+- the `[client]` table of the machine configuration (`<user config dir>/minecraft/config.toml`): the person's own.
+
+```toml
+username = "Payangar"    # 3 to 16 letters, digits or _; Player when absent
+memory = "6G"            # maximum heap of the client, as -Xmx takes it
+width = 1600             # window size, in pixels
+height = 900
+
+[options]                # written to options.txt, as a test profile's
+guiScale = 3
+```
+
+In the machine configuration, the same keys go under `[client]` and the options under `[client.options]`. The player name, the window size and the memory reach the client as Gradle properties (`mod.username`, `mod.width`, `mod.height`, `mod.memory`), read by `build-logic/src/main/kotlin/Runs.kt`. Other runs ignore the preferences.
+
+`mod rcon <command>` sends a server command, without its slash, to the dev server of the one-shot run, or of `--profile <name>`, and prints its answer. It reads the port and the password in `<run dir>/server/server.properties`.
+
 ## CI profiles
 
 A profile with `ci = true` runs in the mod's CI, in the `profile <name>` job of `.github/workflows/mod-tests.yml`: Fabric's server and client gametests with the profile's mods, for example to check that the mod works with Sodium. It runs on Fabric only. The job installs the `mod` release of the socle's version, then runs:

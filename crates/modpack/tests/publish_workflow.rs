@@ -156,6 +156,7 @@ fn step_script(name: &str) -> String {
 
 /// What the step `Find the projects` leaves: exit success, the variables it
 /// sets, and the run summary.
+#[cfg(unix)]
 fn find_projects(page_toml: &str, platforms: &str, dry_run: bool) -> (bool, String, String) {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir_all(dir.path().join("page")).unwrap();
@@ -177,8 +178,10 @@ fn find_projects(page_toml: &str, platforms: &str, dry_run: bool) -> (bool, Stri
     (status.success(), read(&env), read(&summary))
 }
 
+#[cfg(unix)]
 const MODRINTH_ONLY: &str = "[modrinth]\nproject_id = \"AbC\"\n\n[curseforge]\nproject_id = \"\"\n";
 
+#[cfg(unix)]
 #[test]
 fn a_platform_without_project_is_skipped_with_a_notice() {
     let (ok, env, summary) = find_projects(MODRINTH_ONLY, "modrinth curseforge", false);
@@ -260,13 +263,17 @@ fn the_default_variant_is_published_last_on_each_platform() {
         .expect("jq runs");
     assert!(output.status.success());
     assert_eq!(
-        String::from_utf8(output.stdout).unwrap(),
+        // jq ends its lines with CRLF on Windows.
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .replace("\r\n", "\n"),
         "server\ts.mrpack\nlite\tl.mrpack\ndefault\td.mrpack\n"
     );
 }
 
 /// Runs the step `Check that the local mods are approved` in `root`, with the
 /// `modpack` under test in `PATH`: exit success, output, run summary.
+#[cfg(unix)]
 fn approval_gate(root: &Path, dry_run: bool) -> (bool, String, String) {
     let bin = Path::new(env!("CARGO_BIN_EXE_modpack")).parent().unwrap();
     let path = std::env::join_paths(
@@ -297,6 +304,7 @@ fn approval_gate(root: &Path, dry_run: bool) -> (bool, String, String) {
     )
 }
 
+#[cfg(unix)]
 #[test]
 fn the_publish_gate_refuses_an_unapproved_local_mod() {
     let (_tmp, root) = init_repo();
@@ -370,7 +378,7 @@ fn the_build_step_merges_the_reports_and_their_warnings() {
         .expect("jq runs");
     assert!(out.status.success(), "{out:?}");
     assert_eq!(
-        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
         "{\"artifacts\":[{\"variant\":\"default\"},{\"variant\":\"server\"}],\"blocked\":[],\"warnings\":[\"w1\",\"w2\"]}\n"
     );
     assert!(script.contains(r#"jq -r '.warnings[] | "::warning::\(.)"'"#));

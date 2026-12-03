@@ -48,8 +48,8 @@ impl Default for GitHub {
     /// The GitHub API, assets cached in `<user cache dir>/mc-cli/github`,
     /// shared by the binaries.
     fn default() -> Self {
-        let cache = directories::BaseDirs::new()
-            .map_or_else(std::env::temp_dir, |d| d.cache_dir().to_path_buf())
+        let cache = crate::dirs::cache_dir()
+            .unwrap_or_else(|_| std::env::temp_dir())
             .join("mc-cli")
             .join(NAME);
         Self::new(API_URL, cache)

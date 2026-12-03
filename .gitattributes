@@ -1,0 +1,5 @@
+# The binaries embed their templates as checked out: text files stay LF on
+# every machine, so that a Windows build ships what a Linux one does.
+* text=auto eol=lf
+# cmd.exe can miss the labels of a batch file with LF line endings.
+*.bat text eol=crlf

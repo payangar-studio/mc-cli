@@ -16,7 +16,7 @@ The design lives in `payangar-studio/environment`, branch `design`, files 00-cad
 - `crates/modpack/src/context.rs`: context passed to handlers (repository of any type found by walking up to its marker, from `crates/mc-core/src/project.rs`; prompt, verbosity).
 - `crates/modpack/src/socle/`: the modpack socle (`SOCLE`: directory, templates, markers) over the mechanics of `crates/mc-core/src/socle/`, and the socle version check that `Context::require_root` runs for every command working in a repository.
 - `crates/modpack/src/conditions/`: the checks behind `modpack test`. Static ones read the manifest; `server-starts` installs the loader's server once into the machine cache (`<cache dir>/modpack/servers`) through `crates/mc-core/src/server/`, then starts it with the variant's jars and config until `Done`.
-- `crates/modpack/templates/`: templates the binary embeds. `socle/`: files the socle owns, at their path in the pack, rewritten by `update`. `blocks/`: blocks between markers in `AGENTS.md` and `.gitignore`. `project/`: the pack skeleton, written once by `init`. Adding a file to `socle/` or `project/` needs no code change; each issue adds its templates under its own path.
+- `crates/modpack/templates/`: templates the binary embeds. `socle/`: files the socle owns, at their path in the pack, rewritten by `update`. `blocks/`: blocks between markers in `AGENTS.md`, `.gitignore` and `.gitattributes`. `project/`: the pack skeleton, written once by `init`. Adding a file to `socle/` or `project/` needs no code change; each issue adds its templates under its own path.
 - `crates/mc-core/templates/socle/`: files every socle owns whatever the project type (skills shared by the binaries, named `mc-*`), laid down with each socle's own files.
 - `crates/modpack/tests/`: integration tests of the binary; `crates/modpack/tests/fixtures/`: their fixtures.
 - `crates/mod/` follows the same layout. `crates/mod/templates/socle/` is the generated mod's Gradle build and harness, and its workflows pass `crates/mod/tests/workflow_templates.rs`; `crates/mod/src/socle/skeleton.rs` lays out the mod's own files. `crates/mod/tests/gradle_build.rs` builds generated mods: `#[ignore]`, run by the CI job `mod-build`, needs a JDK 25, and Xvfb for the library's client gametests. `crates/mod/tests/test_pyramid.rs` runs their test layers and guards: `#[ignore]`, CI job `mod-tests`, also needs Xvfb. `crates/mod/tests/side_matrix.rs` runs their side matrix (`mod test`, `crates/mod/src/sides/`): `#[ignore]`, run by no CI: run it locally after changing what it covers.
@@ -32,7 +32,7 @@ Each issue owns its command handler (`crates/modpack/src/cli/<command>.rs`, incl
 ## Conventions
 
 - Logs go to stderr through `tracing`; command output goes to stdout.
-- Machine locations (caches, data, config) come from the `directories` crate, never from hard-coded Linux paths, so that Windows follows without a rewrite.
+- Machine locations (caches, data, config) of the binaries come from `mc_core::dirs`, over the `directories` crate, never from hard-coded Linux paths, so that Windows follows without a rewrite. Its XDG variables apply on every platform: tests move these directories with them.
 - User-facing messages are in English.
 - Until a modpack or a mod is published with this CLI, a format change (repository files, instance state) ships without migration or backward compatibility; migrate the test pack and `payangar-studio/test-mod` by hand.
 
@@ -47,7 +47,7 @@ Each issue owns its command handler (`crates/modpack/src/cli/<command>.rs`, incl
 
 ## Release
 
-Pushing a `v*` tag builds every binary of the workspace for `x86_64-unknown-linux-musl` and publishes a GitHub Release with `<binary>-<version>-x86_64-unknown-linux-musl.tar.gz` and its `.sha256` for each. A tag with a suffix (`v0.1.0-rc1`) is published as a prerelease. A tag push runs no CI: tag only a commit already green on `main`.
+Pushing a `v*` tag builds every binary of the workspace for `x86_64-unknown-linux-musl` and `x86_64-pc-windows-msvc` and publishes a GitHub Release with `<binary>-<version>-<target>.tar.gz` (Linux) or `.zip` (Windows) and its `.sha256` for each. The release stays a draft until every platform has added its archives. A tag with a suffix (`v0.1.0-rc1`) is published as a prerelease. A tag push runs no CI: tag only a commit already green on `main`.
 
 Every `uses:` of `.github/` is pinned by full commit SHA with its version in a comment; `scripts/check-workflow-pins.sh` enforces it in CI. A socle's workflow template calls mc-cli's reusable workflows at the release tag of the workspace version instead (`@v<version>`).
 

@@ -8,6 +8,7 @@
 //! This file only registers modules, one line each.
 
 pub mod auth;
+pub mod dirs;
 pub mod error;
 pub mod fetch;
 pub mod hash;

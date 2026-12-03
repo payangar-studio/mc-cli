@@ -37,16 +37,7 @@ pub fn run(args: Args, ctx: &Context) -> Result<()> {
     let http = Http::new();
     let instances_file = Instances::default_path()?;
     let profiles = dirs::profiles_dir(None)?;
-    let mrpack_dir = directories::BaseDirs::new()
-        .ok_or_else(|| {
-            Error::internal(
-                "cannot find the user's home directory",
-                "set HOME to the user's home directory",
-            )
-        })?
-        .cache_dir()
-        .join("modpack")
-        .join("register");
+    let mrpack_dir = mc_core::dirs::cache_dir()?.join("modpack").join("register");
     let machine = Machine {
         instances_file: &instances_file,
         profiles: &profiles,

@@ -27,13 +27,9 @@ pub struct Instances {
 impl Instances {
     /// Where the file lives on this machine.
     pub fn default_path() -> Result<PathBuf> {
-        let dirs = directories::BaseDirs::new().ok_or_else(|| {
-            Error::internal(
-                "cannot find the user's home directory",
-                "set HOME to the user's home directory",
-            )
-        })?;
-        Ok(dirs.config_dir().join("modpack").join("instances.toml"))
+        Ok(mc_core::dirs::config_dir()?
+            .join("modpack")
+            .join("instances.toml"))
     }
 
     /// Reads the file; a missing file is a machine with no instance yet.
@@ -292,10 +288,7 @@ mod tests {
     fn instances_file_is_in_the_user_config_dir() {
         let path = Instances::default_path().unwrap();
         assert!(path.ends_with("modpack/instances.toml"));
-        let config = directories::BaseDirs::new()
-            .unwrap()
-            .config_dir()
-            .to_owned();
+        let config = mc_core::dirs::config_dir().unwrap();
         assert!(path.starts_with(config));
     }
 }

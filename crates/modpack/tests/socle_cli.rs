@@ -282,6 +282,38 @@ fn forced_update_on_an_up_to_date_repository_restores_the_socle() {
     assert!(read(&root, ".modpack/socle.lock").contains(".modpack/README.md"));
 }
 
+fn git(dir: &Path, args: &[&str]) {
+    let output = std::process::Command::new("git")
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+}
+
+/// A clone with Git for Windows' default settings, which check text files
+/// out with CRLF: the socle's files are still the ones it wrote.
+#[test]
+fn update_accepts_a_clone_that_checks_out_crlf() {
+    let (tmp, root) = init_repo();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "init"]);
+    git(
+        tmp.path(),
+        &["clone", "-q", "-c", "core.autocrlf=true", "pack", "clone"],
+    );
+    let clone = tmp.path().join("clone");
+    make_older(&clone);
+
+    modpack(&clone)
+        .arg("update")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Updated the socle from 0.0.1"));
+    assert!(!read(&clone, ".modpack/hooks/pre-commit").contains('\r'));
+}
+
 #[test]
 fn update_stops_on_a_hand_edited_file_unless_forced() {
     let (_tmp, root) = init_repo();

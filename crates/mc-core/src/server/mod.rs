@@ -46,16 +46,10 @@ impl<'a> Machine<'a> {
             Some(home) => PathBuf::from(home).join("bin").join("java"),
             None => PathBuf::from("java"),
         };
-        let dirs = directories::BaseDirs::new().ok_or_else(|| {
-            Error::internal(
-                "cannot find the user's home directory",
-                "set HOME to the user's home directory",
-            )
-        })?;
         Ok(Self {
             fetch,
             java,
-            cache_dir: dirs.cache_dir().join(app).join("servers"),
+            cache_dir: crate::dirs::cache_dir()?.join(app).join("servers"),
         })
     }
 }

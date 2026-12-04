@@ -52,6 +52,7 @@ pub static SOCLE: Socle = Socle {
     block_targets: &[
         ("agents.md", "AGENTS.md", HTML),
         ("gitignore", ".gitignore", HASH),
+        ("gitattributes", ".gitattributes", HASH),
     ],
     html: HTML,
     hash: HASH,

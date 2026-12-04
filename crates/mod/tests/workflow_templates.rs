@@ -112,14 +112,17 @@ fn lint(path: &Path) -> Vec<String> {
         }
     }
 
-    let pins = Command::new("bash")
-        .arg(manifest_dir().join("../../scripts/check-workflow-pins.sh"))
-        .arg(path)
-        .output()
-        .expect("bash runs");
-    if !pins.status.success() {
-        let out = String::from_utf8_lossy(&pins.stdout);
-        errors.extend(out.lines().map(|l| format!("pin: {l}")));
+    // A shell script, run where the workflows run: on Linux.
+    if cfg!(unix) {
+        let pins = Command::new("bash")
+            .arg(manifest_dir().join("../../scripts/check-workflow-pins.sh"))
+            .arg(path)
+            .output()
+            .expect("bash runs");
+        if !pins.status.success() {
+            let out = String::from_utf8_lossy(&pins.stdout);
+            errors.extend(out.lines().map(|l| format!("pin: {l}")));
+        }
     }
     errors
 }
@@ -228,6 +231,10 @@ fn each_defect_fails_on_its_rule() {
         ),
         ("mod-test.yml", "side matrix: job `job` runs `mod test`"),
     ] {
+        if expected == "pin: " && !cfg!(unix) {
+            // The pin check runs on Linux only.
+            continue;
+        }
         let errors = lint(&fixture(name));
         assert_eq!(errors.len(), 1, "{name}: {errors:?}");
         assert!(errors[0].contains(expected), "{name}: {errors:?}");

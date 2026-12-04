@@ -10,6 +10,7 @@ use assert_cmd::Command;
 use mc_mod::model::socle::{LockedKind, SocleLock};
 use mc_mod::socle::SOCLE;
 use predicates::prelude::*;
+#[cfg(unix)]
 use yaml_rust2::YamlLoader;
 
 /// The binary without a terminal, with a machine configuration of its own.
@@ -63,6 +64,7 @@ fn git(dir: &Path, args: &[&str]) {
 /// Runs the step of `mod-agents-md.yml` that checks AGENTS.md, as GitHub
 /// would for an event whose `github` context holds `context`: its `env`
 /// expressions evaluated (`a || b`), then its `run` script.
+#[cfg(unix)]
 fn run_check_step(root: &Path, context: &[(&str, &str)]) -> Output {
     let text = fs::read_to_string(root.join(".github/workflows/mod-agents-md.yml")).unwrap();
     let doc = &YamlLoader::load_from_str(&text).unwrap()[0];
@@ -167,6 +169,7 @@ fn a_broken_path_in_agents_md_fails_the_check() {
 
 /// An older version branch grows its own AGENTS.md section over several small
 /// pushes: each push is checked on its own, not against the default branch.
+#[cfg(unix)]
 #[test]
 fn a_push_to_a_version_branch_is_not_measured_against_the_default_branch() {
     let (tmp, root) = init_repo("fabric", "client");

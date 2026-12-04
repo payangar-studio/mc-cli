@@ -29,7 +29,7 @@ Every command also runs without a terminal (AI agent, git hook, CI): it asks not
 Each [release](https://github.com/payangar-studio/mc-cli/releases) carries a static Linux build of each binary, `<binary>-<version>-x86_64-unknown-linux-musl.tar.gz`, with its `.sha256`. On Linux x86_64:
 
 ```sh
-version=0.8.1
+version=0.9.0
 for bin in modpack mod; do
   archive="$bin-$version-x86_64-unknown-linux-musl.tar.gz"
   curl -LO "https://github.com/payangar-studio/mc-cli/releases/download/v$version/$archive"
@@ -37,6 +37,8 @@ for bin in modpack mod; do
   sha256sum -c "$archive.sha256" && tar -xzf "$archive" -C ~/.local/bin
 done
 ```
+
+For Windows x86_64, each release also carries `<binary>-<version>-x86_64-pc-windows-msvc.zip`, holding `<binary>.exe`, with its `.sha256` to check against `Get-FileHash`.
 
 From source, with a Rust toolchain:
 
@@ -137,7 +139,7 @@ A missing file keeps its entry, with a warning: not installed here is not remove
 | `mod port <minecraft>` | Ports the mod to another Minecraft version: writes the versions pinned for it, then creates and switches to a branch named after it. Commits nothing. |
 | `mod run [--profile] [--with]... [--pack]... [--loader] [--server] [--human [--no-op]] [--prepare-only]` | Runs the mod in the dev client, alone, with extra mods and resource packs, or with a versioned test profile; `--server` adds a dedicated dev server the client joins; `--human` is the run a person plays to validate the mod, joined as an operator, with the client preferences of `client.toml` and of the [machine configuration](#machine-configuration). See [`docs/mod-run.md`](docs/mod-run.md). |
 | `mod rcon [--profile] <command>` | Sends a command to the dev server of `mod run --human`, or of a profile's `mod run --server`, and prints its answer. See [`docs/mod-run.md`](docs/mod-run.md#human-validation). |
-| `mod test [--loader]... [--case]... [--ticks]` | Runs the side matrix: a dedicated server and a client with different mod sets, for each loader of the mod. Linux and macOS only; about 20 minutes, so the mod's CI does not run it. See [`docs/mod-tests.md`](docs/mod-tests.md#side-matrix). |
+| `mod test [--loader]... [--case]... [--ticks]` | Runs the side matrix: a dedicated server and a client with different mod sets, for each loader of the mod. About 20 minutes, so the mod's CI does not run it. See [`docs/mod-tests.md`](docs/mod-tests.md#side-matrix). |
 
 Each Minecraft version of a mod lives on its own branch, named after the version. The `design` branch is an orphan branch holding the mod's design, as Markdown for agents and as a wiki of pages for people; the `mod-wiki-design` skill builds the pages.
 

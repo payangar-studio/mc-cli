@@ -13,4 +13,5 @@ pub mod github;
 pub mod run;
 pub mod sides;
 pub mod socle;
+pub mod textures;
 pub mod versions;

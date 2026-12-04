@@ -38,7 +38,22 @@ pub fn check_name(name: &str, what: &str) -> Result<()> {
 
 /// The source of `texture`.
 pub fn source(root: &Path, texture: &str) -> PathBuf {
-    root.join(ART).join(format!("{texture}.{SOURCE_EXTENSION}"))
+    joined(root, &format!("{ART}/{texture}.{SOURCE_EXTENSION}"))
+}
+
+/// `base` with the `/`-separated `relative` added part by part, so that a
+/// path carries the platform's separator only.
+fn joined(base: &Path, relative: &str) -> PathBuf {
+    let mut path = base.to_path_buf();
+    path.extend(relative.split('/'));
+    path
+}
+
+/// `path` relative to `root`, with `/` on every platform, for messages.
+pub fn shown(root: &Path, path: &Path) -> String {
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    let parts: Vec<_> = relative.iter().map(|p| p.to_string_lossy()).collect();
+    parts.join("/")
 }
 
 /// The texture whose source is `path`, if `path` is one of the repository's.
@@ -55,11 +70,10 @@ pub fn texture_of(root: &Path, path: &Path) -> Option<String> {
 /// main resources of `common/` when the mod has it, else of its first
 /// loader's subproject.
 pub fn png(root: &Path, modid: &str, loaders: &[Loader], texture: &str) -> PathBuf {
-    let tail = Path::new("resources")
-        .join("assets")
-        .join(modid)
-        .join("textures")
-        .join(format!("{texture}.png"));
+    let tail = joined(
+        Path::new("resources"),
+        &format!("assets/{modid}/textures/{texture}.png"),
+    );
     let subprojects = std::iter::once("common").chain(loaders.iter().map(|l| l.as_str()));
     for sub in subprojects.clone() {
         let Ok(sets) = fs::read_dir(root.join(sub).join("src")) else {
@@ -130,6 +144,15 @@ mod tests {
         fs::create_dir_all(there.parent().unwrap()).unwrap();
         fs::write(&there, b"png").unwrap();
         assert_eq!(png(root, "m", &[Loader::Fabric], "gui/x"), there);
+    }
+
+    #[test]
+    fn paths_carry_the_platform_separator_and_messages_slashes() {
+        let root = Path::new("repo");
+        let kra = source(root, "block/ruby_ore");
+        let parts = ["repo", "art", "textures", "block", "ruby_ore.kra"];
+        assert_eq!(kra, parts.iter().collect::<PathBuf>());
+        assert_eq!(shown(root, &kra), "art/textures/block/ruby_ore.kra");
     }
 
     #[test]

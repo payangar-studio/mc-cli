@@ -50,13 +50,7 @@ pub fn dir(cache: &Path, version: &str) -> PathBuf {
 
 /// The machine's cache of vanilla textures, `<cache dir>/minecraft/textures`.
 pub fn machine_cache() -> Result<PathBuf> {
-    let dirs = directories::BaseDirs::new().ok_or_else(|| {
-        Error::internal(
-            "cannot find the user's home directory",
-            "set HOME to the user's home directory",
-        )
-    })?;
-    Ok(dirs.cache_dir().join("minecraft").join(TEXTURES))
+    Ok(crate::dirs::cache_dir()?.join("minecraft").join(TEXTURES))
 }
 
 /// The directory of `version`'s textures, downloaded and indexed on first use.

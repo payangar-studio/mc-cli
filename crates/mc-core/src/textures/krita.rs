@@ -34,7 +34,15 @@ const SETTINGS: &str = "settings.json";
 const VERSION: &str = "VERSION";
 /// How long Krita may take to start and open its socket.
 const START_TIMEOUT: Duration = Duration::from_secs(60);
-/// How long a command may take.
+/// What to do when `krita` cannot be started.
+const INSTALL_HINT: &str = if cfg!(windows) {
+    "install Krita, then add the folder of krita.exe to the PATH"
+} else {
+    "install Krita (on Ubuntu: `sudo apt install krita python3-pyqt6`) and make sure `krita` is on the PATH"
+};
+/// How long a command may take. Windows pipes opened as files take no
+/// timeout.
+#[cfg(unix)]
 const REPLY_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Krita on this machine.
@@ -52,7 +60,9 @@ pub struct Krita {
 }
 
 impl Krita {
-    /// Krita's locations on this machine, `krita` from the PATH.
+    /// Krita's locations on this machine, `krita` from the PATH. They are
+    /// the directories Krita itself reads, so they come from `directories`
+    /// and not from `crate::dirs`: Krita ignores `XDG_*` outside Linux.
     pub fn from_env() -> Result<Self> {
         let dirs = directories::BaseDirs::new().ok_or_else(|| {
             Error::internal(
@@ -199,7 +209,7 @@ impl Krita {
         command.spawn().map_err(|e| {
             Error::usage(
                 format!("cannot start `{}`", self.program.display()),
-                "install Krita (on Ubuntu: `sudo apt install krita python3-pyqt6`) and make sure `krita` is on the PATH",
+                INSTALL_HINT,
             )
             .with_source(e)
         })?;
@@ -236,7 +246,7 @@ impl Krita {
             .map_err(|e| {
                 Error::usage(
                     format!("cannot start `{}`", self.program.display()),
-                    "install Krita and make sure `krita` is on the PATH",
+                    INSTALL_HINT,
                 )
                 .with_source(e)
             })?;
@@ -503,7 +513,7 @@ mod tests {
         let k = krita(dir.path());
         assert_eq!(k.active().unwrap(), None);
         let err = k.running().unwrap_err();
-        assert!(err.hint().contains("apt install krita"), "{}", err.hint());
+        assert_eq!(err.hint(), INSTALL_HINT);
     }
 
     #[test]

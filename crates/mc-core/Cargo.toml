@@ -27,12 +27,14 @@ keyring-core.workspace = true
 serde_json.workspace = true
 ureq.workspace = true
 toml_edit.workspace = true
+zip.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus-secret-service-keyring-store.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store.workspace = true
+windows-sys = { workspace = true, features = ["Win32_System_Console"] }
 
 [dev-dependencies]
 mockito.workspace = true

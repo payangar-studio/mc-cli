@@ -1537,8 +1537,10 @@ dependencies = [
  "tracing",
  "ureq",
  "windows-native-keyring-store",
+ "windows-sys 0.61.2",
  "wiremock",
  "zbus-secret-service-keyring-store",
+ "zip",
 ]
 
 [[package]]

@@ -222,6 +222,8 @@ impl Krita {
             // pressing Ctrl+C does not close Krita.
             command.process_group(0);
         }
+        #[cfg(windows)]
+        stop_inheriting_std_handles();
         command.spawn().map_err(|e| {
             Error::usage(
                 format!("cannot start `{}`", self.program.display()),
@@ -337,15 +339,47 @@ impl Editor for Krita {
                         .map(|d| fs::canonicalize(d).unwrap_or_else(|_| PathBuf::from(d)))
                         .is_some_and(|d| d == target)
                 });
-            if open {
-                self.request(json!({"cmd": "export", "path": path, "png": png}))?;
-                return Ok(());
+            if !open {
+                // A second Krita, as `--export` starts, waits for the
+                // running one to close (seen on Windows).
+                return Err(Error::usage(
+                    format!("Krita is open without {}", path.display()),
+                    "open the source in Krita with `mod texture open`, or close Krita, then rerun",
+                ));
             }
+            self.request(json!({"cmd": "export", "path": path, "png": png}))?;
+            return Ok(());
         }
         if let Some(dir) = png.parent() {
             fs::create_dir_all(dir).context(format!("creating {}", dir.display()))?;
         }
         self.export_headless(path, png)
+    }
+}
+
+/// Makes the CLI's standard handles non-inheritable. A Windows child
+/// inherits every inheritable handle, the CLI's output included: Krita,
+/// which outlives the CLI, would keep that output open, and whoever reads it
+/// to its end would wait for Krita to close. A child given a standard handle
+/// explicitly still gets it, as Rust hands the child a duplicate.
+#[cfg(windows)]
+fn stop_inheriting_std_handles() {
+    use windows_sys::Win32::Foundation::{
+        HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation,
+    };
+    use windows_sys::Win32::System::Console::{
+        GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    };
+    for id in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: GetStdHandle returns a handle of this process, or null or
+        // INVALID_HANDLE_VALUE, which are skipped; changing its inherit flag
+        // leaves it valid. A failure only keeps the handle inheritable.
+        unsafe {
+            let handle = GetStdHandle(id);
+            if !handle.is_null() && handle != INVALID_HANDLE_VALUE {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
     }
 }
 

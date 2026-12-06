@@ -65,6 +65,8 @@ mod texture export [<texture>]
 - It saves the source in the editor, then writes
   `assets/<modid>/textures/<texture>.png` where the mod keeps its resources.
   Without `<texture>`, it exports the source the editor shows.
-- It also works with the editor closed.
+- It also works with the editor closed. With the editor open on other
+  files, it refuses: open the source with `mod texture open`, or ask the
+  person to close the editor.
 - Then check the texture in the game when it matters, with the
   `mod-human-validation` skill, and commit the source with the PNG.

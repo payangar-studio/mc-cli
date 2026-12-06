@@ -13,10 +13,12 @@
 //! socket is therefore the only way into a running Krita, and a headless
 //! `--export` the way to export without it.
 
+use std::ffi::OsString;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use include_dir::{Dir, include_dir};
@@ -36,6 +38,12 @@ const VERSION: &str = "VERSION";
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long a command may take.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(120);
+/// What to do when Krita's program cannot start.
+const INSTALL_HINT: &str = if cfg!(windows) {
+    "install Krita from krita.org, or set `krita` in the `[textures]` table of the machine configuration to the path of its krita.exe"
+} else {
+    "install Krita (on Ubuntu: `sudo apt install krita python3-pyqt6`) and put `krita` on the PATH, or set `krita` in the `[textures]` table of the machine configuration to the path of its program"
+};
 
 /// Krita on this machine.
 #[derive(Debug, Clone)]
@@ -52,8 +60,10 @@ pub struct Krita {
 }
 
 impl Krita {
-    /// Krita's locations on this machine, `krita` from the PATH.
-    pub fn from_env() -> Result<Self> {
+    /// Krita's locations on this machine. Its program is `configured` when
+    /// given, else the first found on the PATH or where its installer puts
+    /// it.
+    pub fn from_env(configured: Option<PathBuf>) -> Result<Self> {
         let dirs = directories::BaseDirs::new().ok_or_else(|| {
             Error::internal(
                 "cannot find the user's home directory",
@@ -79,7 +89,8 @@ impl Krita {
             pykrita: dirs.data_dir().join("krita").join("pykrita"),
             kritarc,
             socket,
-            program: PathBuf::from("krita"),
+            program: configured
+                .unwrap_or_else(|| find_program(std::env::var_os("PATH"), &known_locations())),
         })
     }
 
@@ -130,10 +141,26 @@ impl Krita {
         };
         let mut writer = stream.try_clone().context("opening Krita's socket")?;
         writeln!(writer, "{request}").context("writing to Krita's socket")?;
-        let mut line = String::new();
-        BufReader::new(stream)
-            .read_line(&mut line)
-            .context("reading Krita's answer")?;
+        let cmd = request["cmd"].as_str().unwrap_or("?");
+        // Read aside: a pipe on Windows has no read timeout.
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            let read = BufReader::new(stream).read_line(&mut line).map(|_| line);
+            let _ = sender.send(read);
+        });
+        let line = match receiver.recv_timeout(REPLY_TIMEOUT) {
+            Ok(read) => read.context("reading Krita's answer")?,
+            Err(_) => {
+                return Err(Error::internal(
+                    format!(
+                        "Krita did not answer `{cmd}` within {} s",
+                        REPLY_TIMEOUT.as_secs()
+                    ),
+                    "check Krita's window for a dialog waiting for you, then rerun the command",
+                ));
+            }
+        };
         if line.is_empty() {
             return Err(Error::internal(
                 "Krita closed its socket without answering",
@@ -144,10 +171,7 @@ impl Krita {
         if reply["ok"] != Value::Bool(true) {
             let error = reply["error"].as_str().unwrap_or("no reason given");
             return Err(Error::internal(
-                format!(
-                    "Krita refused `{}`: {error}",
-                    request["cmd"].as_str().unwrap_or("?")
-                ),
+                format!("Krita refused `{cmd}`: {error}"),
                 "check Krita's window for a message, then rerun the command",
             ));
         }
@@ -199,7 +223,7 @@ impl Krita {
         command.spawn().map_err(|e| {
             Error::usage(
                 format!("cannot start `{}`", self.program.display()),
-                "install Krita (on Ubuntu: `sudo apt install krita python3-pyqt6`) and make sure `krita` is on the PATH",
+                INSTALL_HINT,
             )
             .with_source(e)
         })?;
@@ -215,7 +239,7 @@ impl Krita {
                 "Krita did not open the mc-cli plugin's socket within {} s",
                 START_TIMEOUT.as_secs()
             ),
-            "if Krita was already open, close it so that it loads the plugin, then rerun; otherwise check that the plugin is enabled in Krita (Settings > Configure Krita > Python Plugin Manager) and that python3-pyqt6 is installed",
+            "if Krita was already open, close it so that it loads the plugin, then rerun; otherwise check that the plugin is enabled in Krita (Settings > Configure Krita > Python Plugin Manager) and, on Linux, that python3-pyqt6 is installed",
         ))
     }
 
@@ -236,7 +260,7 @@ impl Krita {
             .map_err(|e| {
                 Error::usage(
                     format!("cannot start `{}`", self.program.display()),
-                    "install Krita and make sure `krita` is on the PATH",
+                    INSTALL_HINT,
                 )
                 .with_source(e)
             })?;
@@ -323,6 +347,30 @@ impl Editor for Krita {
     }
 }
 
+/// Install locations to try after the PATH. On Windows, Krita's installer
+/// puts it in its own directory of the program files, off the PATH.
+fn known_locations() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if cfg!(windows)
+        && let Some(programs) = std::env::var_os("ProgramFiles")
+    {
+        dirs.push(PathBuf::from(programs).join("Krita (x64)").join("bin"));
+    }
+    dirs
+}
+
+/// Krita's program in the directories of `path`, then in `known`; plain
+/// `krita` when none has it, so that starting it names what is missing.
+fn find_program(path: Option<OsString>, known: &[PathBuf]) -> PathBuf {
+    let name = format!("krita{}", std::env::consts::EXE_SUFFIX);
+    path.iter()
+        .flat_map(std::env::split_paths)
+        .chain(known.iter().cloned())
+        .map(|dir| dir.join(&name))
+        .find(|program| program.is_file())
+        .unwrap_or_else(|| PathBuf::from("krita"))
+}
+
 /// The plugin's files, by their path under `pykrita/`.
 fn collect(dir: &Dir<'_>, out: &mut Vec<(PathBuf, Vec<u8>)>) {
     for file in dir.files() {
@@ -404,9 +452,7 @@ type Stream = fs::File;
 fn connect(socket: &str) -> Option<Stream> {
     #[cfg(unix)]
     {
-        let stream = std::os::unix::net::UnixStream::connect(socket).ok()?;
-        stream.set_read_timeout(Some(REPLY_TIMEOUT)).ok()?;
-        Some(stream)
+        std::os::unix::net::UnixStream::connect(socket).ok()
     }
     #[cfg(windows)]
     {
@@ -503,7 +549,24 @@ mod tests {
         let k = krita(dir.path());
         assert_eq!(k.active().unwrap(), None);
         let err = k.running().unwrap_err();
-        assert!(err.hint().contains("apt install krita"), "{}", err.hint());
+        assert!(err.hint().contains("`[textures]`"), "{}", err.hint());
+    }
+
+    #[test]
+    fn the_program_is_found_on_the_path_then_where_krita_is_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = format!("krita{}", std::env::consts::EXE_SUFFIX);
+        let (on_path, installed) = (dir.path().join("path"), dir.path().join("installed"));
+        for d in [&on_path, &installed] {
+            fs::create_dir_all(d).unwrap();
+        }
+        fs::write(installed.join(&name), b"").unwrap();
+        let path = Some(std::env::join_paths([&on_path]).unwrap());
+        let known = [installed.clone()];
+        assert_eq!(find_program(path.clone(), &known), installed.join(&name));
+        fs::write(on_path.join(&name), b"").unwrap();
+        assert_eq!(find_program(path, &known), on_path.join(&name));
+        assert_eq!(find_program(None, &[]), PathBuf::from("krita"));
     }
 
     #[test]

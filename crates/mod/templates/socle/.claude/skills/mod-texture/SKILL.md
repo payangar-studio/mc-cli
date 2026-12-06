@@ -42,6 +42,9 @@ mod texture open <texture> [--base <vanilla>]... [--reference <vanilla>]... [--s
 - The editor is the person's choice, `editor` in the `[textures]` table of
   their machine configuration (`<user config dir>/minecraft/config.toml`),
   Krita by default. Never set it in the project.
+- An error saying Krita cannot start: Krita is missing, or installed outside
+  the PATH and its installer's directory. Ask the person to install it, or
+  to set `krita` in the same table to the path of its program.
 - The first run for a Minecraft version downloads the client jar to index
   its textures: a few seconds more.
 - A blocked error saying Krita runs an older plugin: ask the person to save

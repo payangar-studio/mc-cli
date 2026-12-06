@@ -6,6 +6,8 @@
 //! ```toml
 //! [textures]
 //! editor = "krita"
+//! # Krita's program, when it is neither on the PATH nor where its installer puts it.
+//! krita = "D:/Apps/Krita/bin/krita.exe"
 //! ```
 
 pub mod kra;
@@ -47,8 +49,9 @@ pub trait Editor {
 }
 
 /// The editors the CLI knows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EditorKind {
+    #[default]
     Krita,
 }
 
@@ -60,30 +63,42 @@ impl EditorKind {
             EditorKind::Krita => "krita",
         }
     }
+}
 
+/// The person's choice of editor, from the `[textures]` table.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Preference {
+    pub editor: EditorKind,
+    /// `krita`: Krita's program, found on its own when unset.
+    pub krita: Option<PathBuf>,
+}
+
+impl Preference {
     /// The editor, set up for this machine.
-    pub fn editor(self) -> Result<Box<dyn Editor>> {
-        match self {
-            EditorKind::Krita => Ok(Box::new(krita::Krita::from_env()?)),
+    pub fn editor(&self) -> Result<Box<dyn Editor>> {
+        match self.editor {
+            EditorKind::Krita => Ok(Box::new(krita::Krita::from_env(self.krita.clone())?)),
         }
     }
 }
 
 /// The table of the machine configuration.
 const TABLE: &str = "textures";
+/// The keys of the table.
+const KEYS: [&str; 2] = ["editor", "krita"];
 
-/// The person's editor: `editor` in the `[textures]` table of the machine
-/// configuration at `path`, Krita when unset. Other keys are ignored with a
-/// warning: another version of the CLI may know them.
-pub fn preferred(path: &Path) -> Result<EditorKind> {
+/// The person's editor: the `[textures]` table of the machine configuration
+/// at `path`, Krita when unset. Unknown keys are ignored with a warning:
+/// another version of the CLI may know them.
+pub fn preferred(path: &Path) -> Result<Preference> {
     if !path.is_file() {
-        return Ok(EditorKind::Krita);
+        return Ok(Preference::default());
     }
     let known = EditorKind::ALL.map(EditorKind::key).join("`, `");
     let hint = format!("set `editor` of the `[{TABLE}]` table to one of `{known}`");
     let mut file: toml::Table = parse_toml(&read_file(path)?, &path.display().to_string(), &hint)?;
     let Some(table) = file.remove(TABLE) else {
-        return Ok(EditorKind::Krita);
+        return Ok(Preference::default());
     };
     let toml::Value::Table(table) = table else {
         return Err(Error::usage(
@@ -91,14 +106,14 @@ pub fn preferred(path: &Path) -> Result<EditorKind> {
             format!("make it a `[{TABLE}]` table"),
         ));
     };
-    for key in table.keys().filter(|k| *k != "editor") {
+    for key in table.keys().filter(|k| !KEYS.contains(&k.as_str())) {
         tracing::warn!(
             "unknown key `{key}` in [{TABLE}] of {}, ignored",
             path.display()
         );
     }
-    match table.get("editor") {
-        None => Ok(EditorKind::Krita),
+    let editor = match table.get("editor") {
+        None => EditorKind::Krita,
         Some(toml::Value::String(name)) => EditorKind::ALL
             .into_iter()
             .find(|k| k.key() == name)
@@ -110,15 +125,28 @@ pub fn preferred(path: &Path) -> Result<EditorKind> {
                     ),
                     hint.clone(),
                 )
-            }),
-        Some(_) => Err(Error::usage(
-            format!(
-                "`editor` in [{TABLE}] of {} is not a string",
-                path.display()
-            ),
-            hint,
-        )),
-    }
+            })?,
+        Some(_) => {
+            return Err(Error::usage(
+                format!(
+                    "`editor` in [{TABLE}] of {} is not a string",
+                    path.display()
+                ),
+                hint,
+            ));
+        }
+    };
+    let krita = match table.get("krita") {
+        None => None,
+        Some(toml::Value::String(program)) => Some(PathBuf::from(program)),
+        Some(_) => {
+            return Err(Error::usage(
+                format!("`krita` in [{TABLE}] of {} is not a string", path.display()),
+                "set `krita` to the path of Krita's program, or remove it",
+            ));
+        }
+    };
+    Ok(Preference { editor, krita })
 }
 
 #[cfg(test)]
@@ -137,18 +165,29 @@ mod tests {
     fn krita_without_a_file_a_table_or_a_key() {
         assert_eq!(
             preferred(Path::new("/nowhere/config.toml")).unwrap(),
-            EditorKind::Krita
+            Preference::default()
         );
         let (_d, path) = config("[identity]\nauthor = \"A\"\n");
-        assert_eq!(preferred(&path).unwrap(), EditorKind::Krita);
+        assert_eq!(preferred(&path).unwrap(), Preference::default());
         let (_d, path) = config("[textures]\n");
-        assert_eq!(preferred(&path).unwrap(), EditorKind::Krita);
+        assert_eq!(preferred(&path).unwrap(), Preference::default());
     }
 
     #[test]
     fn the_editor_is_read_and_other_keys_ignored() {
         let (_d, path) = config("[textures]\neditor = \"krita\"\nlater = 1\n");
-        assert_eq!(preferred(&path).unwrap(), EditorKind::Krita);
+        assert_eq!(preferred(&path).unwrap(), Preference::default());
+    }
+
+    #[test]
+    fn krita_s_program_is_read() {
+        let (_d, path) = config("[textures]\nkrita = \"D:/Krita/bin/krita.exe\"\n");
+        assert_eq!(
+            preferred(&path).unwrap().krita,
+            Some(PathBuf::from("D:/Krita/bin/krita.exe"))
+        );
+        let (_d, path) = config("[textures]\nkrita = 3\n");
+        assert_eq!(preferred(&path).unwrap_err().kind(), ErrorKind::Usage);
     }
 
     #[test]

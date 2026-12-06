@@ -22,13 +22,13 @@ import krita
 from krita import DockWidget, DockWidgetFactory, DockWidgetFactoryBase, Extension, InfoObject, Krita
 
 try:
-    from PyQt6.QtCore import QMimeData, QPoint, QSize, Qt, QTimer, QUrl
+    from PyQt6.QtCore import QEventLoop, QMimeData, QPoint, QSize, Qt, QTimer, QUrl
     from PyQt6.QtGui import QIcon, QImage, QPixmap
     from PyQt6.QtNetwork import QLocalServer
     from PyQt6.QtWidgets import (QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem,
                                  QVBoxLayout, QWidget)
 except ImportError:
-    from PyQt5.QtCore import QMimeData, QPoint, QSize, Qt, QTimer, QUrl
+    from PyQt5.QtCore import QEventLoop, QMimeData, QPoint, QSize, Qt, QTimer, QUrl
     from PyQt5.QtGui import QIcon, QImage, QPixmap
     from PyQt5.QtNetwork import QLocalServer
     from PyQt5.QtWidgets import (QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem,
@@ -40,6 +40,10 @@ from search import prepare, search  # noqa: E402
 
 VERSION = (HERE / "VERSION").read_text().strip() if (HERE / "VERSION").exists() else "unknown"
 PIXEL_PRESET = "u) Pixel Art"
+# Krita's layer panel catches up with a document on a timer. Closing the
+# document first crashes Krita on Windows (5.3 and 6.0): the timer then
+# updates a model whose image is gone.
+SETTLE_MS = 500
 DOCKER_ID = "mc_textures_docker"
 
 
@@ -158,10 +162,18 @@ def cmd_open(path):
     return {"document": path}
 
 
+def _settle():
+    """Runs Krita's pending updates for SETTLE_MS."""
+    loop = QEventLoop()
+    QTimer.singleShot(SETTLE_MS, loop.quit)
+    loop.exec()
+
+
 def cmd_close(path):
     doc = _find(path)
     if doc is not None:
         doc.waitForDone()
+        _settle()
         doc.setBatchmode(True)
         doc.close()
     return {"closed": path}

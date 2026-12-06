@@ -1,0 +1,4 @@
+# Text files stay LF on every machine, whatever core.autocrlf says: update
+# compares the socle's files with what it wrote, and the hooks are shell
+# scripts.
+* text=auto eol=lf

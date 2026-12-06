@@ -1,11 +1,14 @@
 //! Tests of `server-starts`. The default ones run a fake `java`, a shell
 //! script that plays the installer and the server; the real one is ignored.
 
+#[cfg(unix)]
 use std::fs;
 use std::path::PathBuf;
 
 use super::*;
-use crate::store::download::tests::{MapFetch, NoFetch, entry, manifest};
+#[cfg(unix)]
+use crate::store::download::tests::MapFetch;
+use crate::store::download::tests::{NoFetch, entry, manifest};
 
 #[cfg(unix)]
 #[path = "../../../tests/common/mod.rs"]
@@ -35,6 +38,7 @@ fn pack_manifest(loader: &str, version: &str) -> Manifest {
     m
 }
 
+#[cfg(unix)]
 fn failure(status: Status) -> String {
     match status {
         Status::Failed(reason) => reason,

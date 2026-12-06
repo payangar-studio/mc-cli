@@ -317,6 +317,38 @@ fn update_is_a_no_op_when_versions_match() {
     );
 }
 
+/// A clone with Git for Windows' default settings, which check text files
+/// out with CRLF: the socle's files are still the ones it wrote, the batch
+/// wrapper in CRLF and the shell one in LF.
+#[test]
+fn update_accepts_a_clone_that_checks_out_crlf() {
+    let (tmp, root) = init_repo();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "init"]);
+    git(
+        tmp.path(),
+        &[
+            "clone",
+            "-q",
+            "-c",
+            "core.autocrlf=true",
+            "swift-blades",
+            "clone",
+        ],
+    );
+    let clone = tmp.path().join("clone");
+    make_older(&clone);
+
+    bin(&clone)
+        .arg("update")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Updated the socle from 0.0.1"));
+    let read = |path: &str| fs::read_to_string(clone.join(path)).unwrap();
+    assert!(!read("gradlew").contains('\r'));
+    assert!(read("gradlew.bat").contains("\r\n"));
+}
+
 #[test]
 fn update_refuses_a_hand_edited_file_and_force_restores_it() {
     let (_tmp, root) = init_repo();

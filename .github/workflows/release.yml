@@ -10,11 +10,32 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  TARGET: x86_64-unknown-linux-musl
+  GH_TOKEN: ${{ github.token }}
 
+# The release starts as a draft, each platform adds its archives to it, and it
+# is published once every platform succeeded: a failed build never leaves a
+# published release without some of its binaries.
 jobs:
-  linux:
+  draft:
     runs-on: ubuntu-latest
+    steps:
+      - name: Create the draft release
+        run: |
+          # A re-run finds the draft of the failed run and fills it again.
+          if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            exit 0
+          fi
+          # A version with a suffix (v0.1.0-rc1) is a prerelease.
+          prerelease=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "${prerelease[@]}" --draft --verify-tag --generate-notes \
+            -R "$GITHUB_REPOSITORY"
+
+  linux:
+    needs: draft
+    runs-on: ubuntu-latest
+    env:
+      TARGET: x86_64-unknown-linux-musl
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The runner's rustup, not a third-party action: dtolnay/rust-toolchain
@@ -35,29 +56,41 @@ jobs:
           exit 1
       - run: cargo build --release --locked --target "$TARGET"
       - name: Archive each binary with its checksum
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          # Every binary of the workspace, one archive each: a new binary
-          # crate is released without changing this workflow.
-          bins=$(cargo metadata --no-deps --format-version 1 --locked |
-            jq -r '.packages[].targets[] | select(.kind | index("bin")) | .name')
-          if [[ -z "$bins" ]]; then
-            echo "::error::The workspace has no binary to release."
-            exit 1
-          fi
-          for bin in $bins; do
-            archive="${bin}-${version}-${TARGET}.tar.gz"
-            tar -czf "$archive" -C "target/${TARGET}/release" "$bin"
-            sha256sum "$archive" > "$archive.sha256"
-            printf '%s\n' "$archive" "$archive.sha256" >> assets.txt
-          done
-      - name: Publish the GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-archives.sh tar.gz
+      - name: Add the archives to the draft release
         run: |
           mapfile -t assets < assets.txt
-          # A version with a suffix (v0.1.0-rc1) is a prerelease.
-          prerelease=()
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then prerelease=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" "${prerelease[@]}" --verify-tag --generate-notes \
-            "${assets[@]}"
+          gh release upload "$GITHUB_REF_NAME" --clobber "${assets[@]}"
+
+  windows:
+    needs: draft
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      # The C runtime linked in, so that the binaries need no Visual C++
+      # redistributable on the machine.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the stable Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --target "$TARGET" --no-self-update
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --release --locked --target "$TARGET"
+      - name: Archive each binary with its checksum
+        run: bash scripts/release-archives.sh zip
+      - name: Add the archives to the draft release
+        run: |
+          mapfile -t assets < assets.txt
+          gh release upload "$GITHUB_REF_NAME" --clobber "${assets[@]}"
+
+  publish:
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the release
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false -R "$GITHUB_REPOSITORY"

@@ -58,13 +58,9 @@ fn exporting_a_texture_without_source_names_the_command_creating_it() {
         .args(["texture", "export", "block/ruby_ore"])
         .assert()
         .code(2)
-        .stderr(predicate::str::contains(format!(
-            "{} does not exist",
-            ["art", "textures", "block", "ruby_ore.kra"]
-                .iter()
-                .collect::<PathBuf>()
-                .display()
-        )))
+        .stderr(predicate::str::contains(
+            "art/textures/block/ruby_ore.kra does not exist",
+        ))
         .stderr(predicate::str::contains("mod texture open block/ruby_ore"));
 }
 

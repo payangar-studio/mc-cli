@@ -38,19 +38,27 @@ pub fn check_name(name: &str, what: &str) -> Result<()> {
 
 /// The source of `texture`.
 pub fn source(root: &Path, texture: &str) -> PathBuf {
-    under(root, &format!("{ART}/{texture}.{SOURCE_EXTENSION}"))
+    joined(root, &format!("{ART}/{texture}.{SOURCE_EXTENSION}"))
 }
 
-/// `relative`, a path with `/`, under `dir`, with the platform's separator.
-fn under(dir: &Path, relative: &str) -> PathBuf {
-    relative
-        .split('/')
-        .fold(dir.to_path_buf(), |p, s| p.join(s))
+/// `base` with the `/`-separated `relative` added part by part, so that a
+/// path carries the platform's separator only.
+fn joined(base: &Path, relative: &str) -> PathBuf {
+    let mut path = base.to_path_buf();
+    path.extend(relative.split('/'));
+    path
+}
+
+/// `path` relative to `root`, with `/` on every platform, for messages.
+pub fn shown(root: &Path, path: &Path) -> String {
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    let parts: Vec<_> = relative.iter().map(|p| p.to_string_lossy()).collect();
+    parts.join("/")
 }
 
 /// The texture whose source is `path`, if `path` is one of the repository's.
 pub fn texture_of(root: &Path, path: &Path) -> Option<String> {
-    let art = fs::canonicalize(under(root, ART)).ok()?;
+    let art = fs::canonicalize(root.join(ART)).ok()?;
     let path = fs::canonicalize(path).ok()?;
     let relative = path.strip_prefix(art).ok()?;
     let text = relative.to_str()?.replace('\\', "/");
@@ -62,7 +70,7 @@ pub fn texture_of(root: &Path, path: &Path) -> Option<String> {
 /// main resources of `common/` when the mod has it, else of its first
 /// loader's subproject.
 pub fn png(root: &Path, modid: &str, loaders: &[Loader], texture: &str) -> PathBuf {
-    let tail = under(
+    let tail = joined(
         Path::new("resources"),
         &format!("assets/{modid}/textures/{texture}.png"),
     );
@@ -136,6 +144,15 @@ mod tests {
         fs::create_dir_all(there.parent().unwrap()).unwrap();
         fs::write(&there, b"png").unwrap();
         assert_eq!(png(root, "m", &[Loader::Fabric], "gui/x"), there);
+    }
+
+    #[test]
+    fn paths_carry_the_platform_separator_and_messages_slashes() {
+        let root = Path::new("repo");
+        let kra = source(root, "block/ruby_ore");
+        let parts = ["repo", "art", "textures", "block", "ruby_ore.kra"];
+        assert_eq!(kra, parts.iter().collect::<PathBuf>());
+        assert_eq!(shown(root, &kra), "art/textures/block/ruby_ore.kra");
     }
 
     #[test]

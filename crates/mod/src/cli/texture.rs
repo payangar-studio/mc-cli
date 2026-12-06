@@ -16,7 +16,7 @@ use crate::error::{Context as _, Error, Result};
 use crate::model::mod_toml::ModToml;
 use crate::model::socle::SocleConfig;
 use crate::socle::SOCLE;
-use crate::textures::{check_name, png, source, texture_of};
+use crate::textures::{check_name, png, shown, source, texture_of};
 
 #[derive(Debug, clap::Args)]
 pub struct Args {
@@ -71,11 +71,7 @@ fn open(root: &Path, args: OpenArgs, editor: &dyn textures::Editor) -> Result<()
     let minecraft = SocleConfig::load(&SOCLE, root)?.init.minecraft;
     let index = vanilla::ensure(&vanilla::machine_cache()?, &minecraft, &Http::new())?;
     let path = source(root, &args.texture);
-    let shown = path
-        .strip_prefix(root)
-        .unwrap_or(&path)
-        .display()
-        .to_string();
+    let shown = shown(root, &path);
     if path.is_file() {
         if !args.bases.is_empty() || !args.references.is_empty() || size.is_some() {
             tracing::warn!(
@@ -138,20 +134,14 @@ fn export(root: &Path, args: ExportArgs, editor: &dyn textures::Editor) -> Resul
     let path = source(root, &texture);
     if !path.is_file() {
         return Err(Error::usage(
-            format!(
-                "{} does not exist",
-                path.strip_prefix(root).unwrap_or(&path).display()
-            ),
+            format!("{} does not exist", shown(root, &path)),
             format!("create it first: `mod texture open {texture}`"),
         ));
     }
     let mod_toml = ModToml::load(root)?;
     let target = png(root, &mod_toml.id, &mod_toml.loaders, &texture);
     editor.export(&path, &target)?;
-    println!(
-        "exported {}",
-        target.strip_prefix(root).unwrap_or(&target).display()
-    );
+    println!("exported {}", shown(root, &target));
     Ok(())
 }
 

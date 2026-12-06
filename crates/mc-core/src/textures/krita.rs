@@ -60,9 +60,11 @@ pub struct Krita {
 }
 
 impl Krita {
-    /// Krita's locations on this machine. Its program is `configured` when
-    /// given, else the first found on the PATH or where its installer puts
-    /// it.
+    /// Krita's locations on this machine. They are the directories Krita
+    /// itself reads, so they come from `directories` and not from
+    /// `crate::dirs`: Krita ignores `XDG_*` outside Linux. Its program is
+    /// `configured` when given, else the first found on the PATH or where
+    /// its installer puts it.
     pub fn from_env(configured: Option<PathBuf>) -> Result<Self> {
         let dirs = directories::BaseDirs::new().ok_or_else(|| {
             Error::internal(

@@ -38,12 +38,19 @@ pub fn check_name(name: &str, what: &str) -> Result<()> {
 
 /// The source of `texture`.
 pub fn source(root: &Path, texture: &str) -> PathBuf {
-    root.join(ART).join(format!("{texture}.{SOURCE_EXTENSION}"))
+    under(root, &format!("{ART}/{texture}.{SOURCE_EXTENSION}"))
+}
+
+/// `relative`, a path with `/`, under `dir`, with the platform's separator.
+fn under(dir: &Path, relative: &str) -> PathBuf {
+    relative
+        .split('/')
+        .fold(dir.to_path_buf(), |p, s| p.join(s))
 }
 
 /// The texture whose source is `path`, if `path` is one of the repository's.
 pub fn texture_of(root: &Path, path: &Path) -> Option<String> {
-    let art = fs::canonicalize(root.join(ART)).ok()?;
+    let art = fs::canonicalize(under(root, ART)).ok()?;
     let path = fs::canonicalize(path).ok()?;
     let relative = path.strip_prefix(art).ok()?;
     let text = relative.to_str()?.replace('\\', "/");
@@ -55,11 +62,10 @@ pub fn texture_of(root: &Path, path: &Path) -> Option<String> {
 /// main resources of `common/` when the mod has it, else of its first
 /// loader's subproject.
 pub fn png(root: &Path, modid: &str, loaders: &[Loader], texture: &str) -> PathBuf {
-    let tail = Path::new("resources")
-        .join("assets")
-        .join(modid)
-        .join("textures")
-        .join(format!("{texture}.png"));
+    let tail = under(
+        Path::new("resources"),
+        &format!("assets/{modid}/textures/{texture}.png"),
+    );
     let subprojects = std::iter::once("common").chain(loaders.iter().map(|l| l.as_str()));
     for sub in subprojects.clone() {
         let Ok(sets) = fs::read_dir(root.join(sub).join("src")) else {

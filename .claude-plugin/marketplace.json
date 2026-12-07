@@ -1,0 +1,14 @@
+{
+  "name": "mc-cli",
+  "owner": {
+    "name": "Payangar Studio"
+  },
+  "description": "Claude Code plugins of mc-cli, the CLIs of the Minecraft modpack and mod socles.",
+  "plugins": [
+    {
+      "name": "mc",
+      "source": "./plugins/mc",
+      "description": "Skills that drive the mc-cli binaries outside any repository of the studio: creating a mod."
+    }
+  ]
+}

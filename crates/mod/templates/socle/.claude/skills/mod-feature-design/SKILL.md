@@ -69,6 +69,14 @@ Principles that decide between options, and why:
   brings everything else with it, and each unwanted part needs a workaround.
 - **Refuse workarounds and hidden helper entities.** When workarounds pile up,
   step back: the base is wrong, and patching it further only hides that.
+- **Look at what other mods do before keeping a shaky base.** When a decision
+  feels shaky, or before keeping a base that needs workarounds, find the mods
+  that already meet the same need and read how they do it in their code (a
+  `mod-research` agent per mod). Check whether a more vanilla base keeps every
+  advantage wanted, and question the earlier decisions too: the base may have
+  been wrong from the start. Options compared inside vanilla only rank against
+  each other; other mods show which pattern holds, how they handle the same
+  problems, and pitfalls nobody listed.
 - **Needing a mixin is a smell.** It usually means the design is working
   around something. Before keeping one, look around: is it really the only
   way, is it the best one, would another base or another vanilla mechanism

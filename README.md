@@ -56,6 +56,21 @@ What else each one needs:
 | `modpack` | The [Modrinth App](https://modrinth.com/app), where `modpack setup` registers the pack's instance |
 | `mod` | A JDK 25; Xvfb (`xvfb-run`) for the client tests; the [GitHub CLI](https://cli.github.com/) signed in, or `GH_TOKEN`, for `mod setup` |
 
+### Claude Code plugin
+
+This repository is also a [Claude Code](https://code.claude.com/) plugin marketplace, `mc-cli`, with one plugin, `mc`, whose skills drive the binaries outside any repository of the studio:
+
+```sh
+claude plugin marketplace add payangar-studio/mc-cli
+claude plugin install mc@mc-cli
+```
+
+The plugin's version follows the release, so `claude plugin update mc@mc-cli` brings the skills that go with the latest binaries.
+
+| Skill | What it does |
+|---|---|
+| `/mc:mod-new "<name>" <versions> <loaders>` | Creates a mod from start to finish: asks for the values the arguments do not give, runs `mod init` on the newest version and `mod port` for each other one, builds each branch, creates the GitHub repository under `payangar-studio` once you confirm, pushes, then runs `mod setup`. |
+
 ## Getting started
 
 ### A modpack
@@ -80,6 +95,8 @@ mod run --with sodium         # the dev client, with Sodium from Modrinth
 ```
 
 Once the repository is on GitHub and its Minecraft branch is pushed, `mod setup` protects the release tags, sets the vault variables, makes that branch the default one and publishes the design pages with GitHub Pages.
+
+In Claude Code, the `/mc:mod-new` skill of the [plugin](#claude-code-plugin) runs all of this, GitHub repository included.
 
 ## `modpack`
 

@@ -1,0 +1,10 @@
+{
+  "name": "mc",
+  "version": "0.9.0",
+  "description": "Skills that drive the mc-cli binaries outside any repository of the studio: creating a mod.",
+  "author": {
+    "name": "Payangar Studio"
+  },
+  "repository": "https://github.com/payangar-studio/mc-cli",
+  "license": "MIT"
+}

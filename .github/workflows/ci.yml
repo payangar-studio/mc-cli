@@ -99,9 +99,14 @@ jobs:
       # Gradle distribution), kept between runs so that a burst of runs does not
       # get throttled by Maven Central (HTTP 429). One cache per job: a cache is
       # saved once per key, so a shared key would miss what only the other jobs
-      # resolve. The key changes every day and with what sets those
-      # dependencies, so nothing is kept longer than a day. Gradle's build cache stays out: a later run
-      # would take the test results from it instead of running the tests.
+      # resolve. The key changes with what sets those dependencies and every
+      # day; a missing key restores the job's latest cache of the same build
+      # files, so the first run of a day downloads only what changed. A change
+      # to those files starts from an empty cache: restoring across it would
+      # pile up every version ever resolved, since Gradle's 30-day cleanup
+      # reads access times from caches/journal-1, which is not kept. Gradle's
+      # build cache stays out: a later run would take the test results from it
+      # instead of running the tests.
       - name: Day of the Gradle dependency cache
         id: gradle-day
         run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
@@ -110,7 +115,8 @@ jobs:
           path: |
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper/dists
-          key: gradle-deps-${{ github.job }}-${{ steps.gradle-day.outputs.day }}-${{ hashFiles('crates/mod/src/versions.rs', 'crates/mod/templates/socle/**/*.gradle*', 'crates/mod/templates/socle/**/*.kt', 'crates/mod/templates/socle/**/*.properties', 'crates/mod/templates/skeleton/*.gradle*') }}
+          key: gradle-deps-${{ github.job }}-${{ hashFiles('crates/mod/src/versions.rs', 'crates/mod/templates/socle/**/*.gradle*', 'crates/mod/templates/socle/**/*.kt', 'crates/mod/templates/socle/**/*.properties', 'crates/mod/templates/skeleton/*.gradle*') }}-${{ steps.gradle-day.outputs.day }}
+          restore-keys: gradle-deps-${{ github.job }}-${{ hashFiles('crates/mod/src/versions.rs', 'crates/mod/templates/socle/**/*.gradle*', 'crates/mod/templates/socle/**/*.kt', 'crates/mod/templates/socle/**/*.properties', 'crates/mod/templates/skeleton/*.gradle*') }}-
       - name: Install the virtual display and the software renderers
         # A stuck Ubuntu mirror once held a job until its own timeout: apt
         # gives up on a silent connection, and the step on a slow mirror.
@@ -155,7 +161,8 @@ jobs:
           path: |
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper/dists
-          key: gradle-deps-${{ github.job }}-${{ steps.gradle-day.outputs.day }}-${{ hashFiles('crates/mod/src/versions.rs', 'crates/mod/templates/socle/**/*.gradle*', 'crates/mod/templates/socle/**/*.kt', 'crates/mod/templates/socle/**/*.properties', 'crates/mod/templates/skeleton/*.gradle*') }}
+          key: gradle-deps-${{ github.job }}-${{ hashFiles('crates/mod/src/versions.rs', 'crates/mod/templates/socle/**/*.gradle*', 'crates/mod/templates/socle/**/*.kt', 'crates/mod/templates/socle/**/*.properties', 'crates/mod/templates/skeleton/*.gradle*') }}-${{ steps.gradle-day.outputs.day }}
+          restore-keys: gradle-deps-${{ github.job }}-${{ hashFiles('crates/mod/src/versions.rs', 'crates/mod/templates/socle/**/*.gradle*', 'crates/mod/templates/socle/**/*.kt', 'crates/mod/templates/socle/**/*.properties', 'crates/mod/templates/skeleton/*.gradle*') }}-
       - name: Install the virtual display and the software renderers
         # A stuck Ubuntu mirror once held a job until its own timeout: apt
         # gives up on a silent connection, and the step on a slow mirror.
@@ -207,7 +214,8 @@ jobs:
           path: |
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper/dists
-          key: gradle-deps-${{ github.job }}-${{ steps.gradle-day.outputs.day }}-${{ hashFiles('crates/mod/src/versions.rs', 'crates/mod/templates/socle/**/*.gradle*', 'crates/mod/templates/socle/**/*.kt', 'crates/mod/templates/socle/**/*.properties', 'crates/mod/templates/skeleton/*.gradle*') }}
+          key: gradle-deps-${{ github.job }}-${{ hashFiles('crates/mod/src/versions.rs', 'crates/mod/templates/socle/**/*.gradle*', 'crates/mod/templates/socle/**/*.kt', 'crates/mod/templates/socle/**/*.properties', 'crates/mod/templates/skeleton/*.gradle*') }}-${{ steps.gradle-day.outputs.day }}
+          restore-keys: gradle-deps-${{ github.job }}-${{ hashFiles('crates/mod/src/versions.rs', 'crates/mod/templates/socle/**/*.gradle*', 'crates/mod/templates/socle/**/*.kt', 'crates/mod/templates/socle/**/*.properties', 'crates/mod/templates/skeleton/*.gradle*') }}-
       - name: Install the virtual display and the software renderers
         # A stuck Ubuntu mirror once held a job until its own timeout: apt
         # gives up on a silent connection, and the step on a slow mirror.

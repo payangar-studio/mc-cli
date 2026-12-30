@@ -19,12 +19,17 @@ use mc_core::server::loader::NEOFORGE_MAVEN;
 use mc_core::server::{Step, download, io_err, run};
 
 use super::download_beside;
+use crate::versions;
 
 /// The pinned HeadlessMC release: 3.0.0 is still a release candidate, and
 /// RC9 breaks compatibility with RC8.
 pub const HEADLESSMC_VERSION: &str = "3.0.0-RC9";
 /// SHA-256 of `headlessmc.jar` of [`HEADLESSMC_VERSION`], as GitHub lists it.
 const HEADLESSMC_SHA256: &str = "a343a7c51e48c566a5cd408bd0012ddf091ea105ecc31daff00af600d3a7218a";
+/// The program that writes a copy of HeadlessMC able to start Minecraft 26.4
+/// and later, which RC9 cannot. To remove with [`needs_patch`] once a release
+/// can.
+const PATCHER: &str = include_str!("../../templates/headlessmc/PatchHeadlessMc.java");
 /// How long a stopped client gets before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(30);
 /// How long a killed client gets to be gone.
@@ -88,6 +93,11 @@ impl Launcher {
                 .persist(&jar)
                 .map_err(|e| io_err("writing", &jar)(e.error))?;
         }
+        let jar = if needs_patch(minecraft) {
+            patched(java, &jar)?
+        } else {
+            jar
+        };
         Ok(Self {
             java: java.to_owned(),
             java_home: java_home(java)?,
@@ -531,6 +541,56 @@ fn sha256_matches(path: &Path) -> Step<bool> {
     Ok(hashes.sha256 == HEADLESSMC_SHA256)
 }
 
+/// Whether the pinned HeadlessMC needs [`PATCHER`] to start `minecraft`.
+fn needs_patch(minecraft: &str) -> bool {
+    versions::key(minecraft) >= versions::key("26.4")
+}
+
+/// The copy of the HeadlessMC at `jar` that [`PATCHER`] writes beside it, kept
+/// for the next runs under a name that follows the patcher's content.
+fn patched(java: &Path, jar: &Path) -> Step<PathBuf> {
+    let hash = mc_core::hash::copy_hashing(&mut PATCHER.as_bytes(), &mut std::io::sink())
+        .map_err(io_err("hashing the patcher of", jar))?
+        .sha256;
+    let copy = jar.with_file_name(format!("headlessmc-patched-{}.jar", &hash[..12]));
+    if copy.is_file() {
+        return Ok(copy);
+    }
+    let dir = jar.parent().ok_or("HeadlessMC has no directory")?;
+    let staging = tempfile::Builder::new()
+        .prefix(".patch-")
+        .tempdir_in(dir)
+        .map_err(io_err("creating a directory in", dir))?;
+    let source = staging.path().join("PatchHeadlessMc.java");
+    fs::write(&source, PATCHER).map_err(io_err("writing", &source))?;
+    let partial = staging.path().join("headlessmc.jar");
+    let output = Command::new(java)
+        .args([&source, jar, &partial])
+        .output()
+        .map_err(|e| format!("cannot run Java (`{}`): {e}", java.display()))?;
+    if !output.status.success() {
+        return Err(format!(
+            "patching HeadlessMC for Minecraft 26.4 failed ({}; it needs a JDK, not a JRE); last lines of its output:\n{}",
+            output.status,
+            run::last_lines(&String::from_utf8_lossy(&output.stderr))
+        ));
+    }
+    // On disk before it takes its name: a copy cut short would be reused.
+    fs::File::options()
+        .write(true)
+        .open(&partial)
+        .and_then(|f| f.sync_all())
+        .map_err(io_err("writing", &partial))?;
+    match fs::rename(&partial, &copy) {
+        // Another run wrote the same copy first, and Windows does not replace
+        // a jar in use.
+        Err(_) if copy.is_file() => Ok(copy),
+        renamed => renamed
+            .map(|()| copy.clone())
+            .map_err(io_err("writing", &copy)),
+    }
+}
+
 /// The home of the Java at `java`, from its `java.home` property.
 fn java_home(java: &Path) -> Step<PathBuf> {
     let output = Command::new(java)
@@ -564,6 +624,16 @@ mod tests {
             Some(PathBuf::from("/usr/lib/jvm/java-25"))
         );
         assert_eq!(parse_java_home("nothing"), None);
+    }
+
+    #[test]
+    fn headlessmc_is_patched_from_26_4() {
+        for minecraft in ["26.1.2", "26.2", "26.3"] {
+            assert!(!needs_patch(minecraft), "{minecraft}");
+        }
+        for minecraft in ["26.4", "26.4.1", "26.5"] {
+            assert!(needs_patch(minecraft), "{minecraft}");
+        }
     }
 
     #[test]

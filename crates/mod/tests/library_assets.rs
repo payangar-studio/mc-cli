@@ -35,7 +35,14 @@ fn textures(root: &Path) -> Vec<PathBuf> {
 
 #[test]
 fn the_library_ships_no_texture() {
-    let found = textures(&library::templates());
+    let mut found = textures(&library::templates());
+    let versions = library::templates().with_file_name("versions");
+    for version in fs::read_dir(&versions).unwrap() {
+        let library = version.unwrap().path().join("library");
+        if library.is_dir() {
+            found.extend(textures(&library));
+        }
+    }
     assert!(
         found.is_empty(),
         "the shared library draws its widgets in code, yet holds textures: {found:?}"

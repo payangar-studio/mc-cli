@@ -74,18 +74,13 @@ pub fn run(args: Args, ctx: &Context) -> Result<()> {
         ));
     }
     // An init that resumes keeps the `mod.toml` already there, and the
-    // library is laid out from it. Without one, the library's paths are known
-    // once the questions are answered.
+    // library is laid out from it.
     let kept = if dir.join(mod_toml::FILE_NAME).exists() {
         Some(ModToml::load(&dir)?)
     } else {
         None
     };
-    let mut files = SOCLE.socle_files();
-    if let Some(kept) = &kept {
-        files.extend(library::files(kept)?);
-    }
-    refuse_overwrite(&dir, files, args.force)?;
+    refuse_overwrite(&dir, SOCLE.socle_files(), args.force)?;
 
     let p = &ctx.prompt;
     let id = p.text(args.id, "--id", "Mod id")?;
@@ -134,7 +129,7 @@ pub fn run(args: Args, ctx: &Context) -> Result<()> {
     let pinned = versions::of(&minecraft).ok_or_else(|| {
         Error::usage(
             format!("Minecraft {minecraft} is not supported by this CLI"),
-            format!("pass --mc-version with one of: {}", supported.join(", ")),
+            format!("pass --mc-version with one of: {}", versions::supported()),
         )
     })?;
 
@@ -147,9 +142,8 @@ pub fn run(args: Args, ctx: &Context) -> Result<()> {
         loaders,
         license,
     };
-    if kept.is_none() {
-        refuse_overwrite(&dir, library::files(&module)?, args.force)?;
-    }
+    let library = library::files(kept.as_ref().unwrap_or(&module), &minecraft)?;
+    refuse_overwrite(&dir, library, args.force)?;
 
     std::fs::create_dir_all(&dir).context(format!("creating {}", dir.display()))?;
     git_init(&dir, &minecraft)?;

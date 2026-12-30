@@ -11,6 +11,7 @@ use std::process::{Command as Process, Output};
 use assert_cmd::Command;
 
 mod library;
+mod minecraft;
 
 const PACKAGE_DIR: &str = "com/payangar/swiftblades";
 
@@ -28,8 +29,8 @@ fn init(loaders: &str, side: &str) -> (tempfile::TempDir, PathBuf) {
             "--name=Swift Blades",
             "--package=com.payangar.swiftblades",
             "--license=MIT",
-            "--mc-version=26.3",
         ])
+        .arg(format!("--mc-version={}", minecraft::tested().minecraft))
         .arg(format!("--loaders={loaders}"))
         .arg(format!("--side={side}"))
         .assert()
@@ -333,8 +334,12 @@ fn a_client_gametest_run_without_tests_fails() {
     }
 }
 
-/// A render that differs from the reference fails the screenshot test, and a
+/// A render that differs from the reference (the sky alone, for a comparison
+/// that tolerates small differences) fails the screenshot test, and a
 /// missing reference is an error, never a new reference.
+///
+/// The tick lets the camera follow the player: on 26.1.2, Fabric's screenshot
+/// takes the camera of the last frame.
 #[test]
 #[ignore = "downloads Gradle, Fabric and Minecraft, starts the game"]
 fn a_changed_render_fails_the_screenshot_test() {
@@ -344,9 +349,10 @@ fn a_changed_render_fails_the_screenshot_test() {
     ));
     edit(
         &test,
-        "world.getConnection().waitForChunksRender();",
-        "world.getConnection().waitForChunksRender();\n            \
-         context.runOnClient(client -> client.options.fov().set(30));",
+        ".waitForChunksRender();",
+        ".waitForChunksRender();\n            \
+         context.runOnClient(client -> client.player.setXRot(-90));\n            \
+         context.waitTick();",
     );
     gradle_fails(
         &root,
@@ -441,7 +447,7 @@ fn the_config_screen_opens_from_each_mod_list() {
     );
     // Intransitive: the jar nests what it needs, while its Maven metadata would
     // move the pinned Fabric API modules on the gametest classpath.
-    let modmenu = mc_mod::versions::of("26.3").unwrap().modmenu;
+    let modmenu = minecraft::tested().modmenu;
     edit(
         &root.join("fabric/build.gradle.kts"),
         "dependencies {",

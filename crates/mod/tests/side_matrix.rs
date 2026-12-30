@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
 
+mod minecraft;
+
 const PACKAGE_DIR: &str = "com/payangar/swiftblades";
 
 /// A project made by `mod init` in `<tmp>/mod`, with both loaders and the
@@ -27,9 +29,9 @@ fn init(side: &str) -> (tempfile::TempDir, PathBuf) {
             "--name=Swift Blades",
             "--package=com.payangar.swiftblades",
             "--license=MIT",
-            "--mc-version=26.3",
             "--loaders=fabric,neoforge",
         ])
+        .arg(format!("--mc-version={}", minecraft::tested().minecraft))
         .arg(format!("--side={side}"))
         .assert()
         .success();

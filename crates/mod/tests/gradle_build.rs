@@ -10,6 +10,7 @@ use std::process::{Command as Process, Output};
 use assert_cmd::Command;
 
 mod library;
+mod minecraft;
 
 /// The package of the mods `init` makes.
 const PACKAGE: &str = "com.payangar.swiftblades";
@@ -37,7 +38,8 @@ fn init_in(dir: &Path, id: &str, package: &str, name: &str, loaders: &str, side:
         .unwrap()
         .current_dir(dir)
         .env("XDG_CONFIG_HOME", dir.join(".machine-config"))
-        .args(["init", id, "--license=MIT", "--mc-version=26.3"])
+        .args(["init", id, "--license=MIT"])
+        .arg(format!("--mc-version={}", minecraft::tested().minecraft))
         .arg(format!("--id={id}"))
         .arg(format!("--package={package}"))
         .arg(format!("--name={name}"))
@@ -236,6 +238,10 @@ loaders = ["neoforge"]
 id = "oldmod"
 type = "incompatible"
 "#;
+    let minecraft = minecraft::tested().minecraft;
+    // `26.4.1` accepts the rest of its minor version: up to `26.5`, excluded.
+    let numbers = mc_mod::versions::key(minecraft).unwrap();
+    let next_minor = format!("{}.{}", numbers[0], numbers[1] + 1);
     for (side, environment, neoforge_side) in [
         ("client", "client", "CLIENT"),
         ("server", "server", "SERVER"),
@@ -253,7 +259,7 @@ type = "incompatible"
         assert_eq!(fabric["id"], "swift_blades");
         assert_eq!(fabric["environment"], environment, "{side}");
         assert_eq!(fabric["depends"]["fabric-api"], "*");
-        assert_eq!(fabric["depends"]["minecraft"], "~26.3");
+        assert_eq!(fabric["depends"]["minecraft"], format!("~{minecraft}"));
         assert!(
             fabric["depends"].get("jei").is_none(),
             "jei is NeoForge only"
@@ -289,7 +295,7 @@ type = "incompatible"
         assert_eq!(dep("neoforge")["type"].as_str(), Some("required"));
         assert_eq!(
             dep("minecraft")["versionRange"].as_str(),
-            Some("[26.3,26.4)")
+            Some(format!("[{minecraft},{next_minor})").as_str())
         );
         assert_eq!(dep("jei")["type"].as_str(), Some("required"));
         assert_eq!(dep("oldmod")["type"].as_str(), Some("incompatible"));
@@ -959,6 +965,7 @@ modrinth = \"old-mod\"
         &["publishMods", "-Pversion=1.2.0-beta.1", "-PdryRun=true"],
     );
 
+    let minecraft = minecraft::tested().minecraft;
     for (loader, modrinth_deps, curseforge_deps) in [
         (
             "fabric",
@@ -986,13 +993,13 @@ modrinth = \"old-mod\"
         ] {
             let d = dry_run(&root, loader, platform)
                 .unwrap_or_else(|| panic!("no dry run of {loader} on {platform}"));
-            let number = format!("1.2.0-beta.1+26.3-{loader}");
+            let number = format!("1.2.0-beta.1+{minecraft}-{loader}");
             assert_eq!(d["version"], number.as_str(), "{loader} {platform}");
             assert_eq!(d["displayName"], format!("Swift Blades {number}").as_str());
             assert_eq!(d["projectId"], project);
             assert_eq!(d["type"], "BETA");
             assert_eq!(d["loaders"], serde_json::json!([loader]));
-            assert_eq!(d["gameVersions"], serde_json::json!(["26.3"]));
+            assert_eq!(d["gameVersions"], serde_json::json!([minecraft]));
             assert_eq!(d["changelog"], "- First beta.\n");
             assert_eq!(
                 d["file"],

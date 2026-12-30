@@ -1,9 +1,11 @@
 package com.payangar.socle.vendor.network;
 
 import com.google.gson.JsonParser;
+import com.mojang.blaze3d.platform.InputConstants;
 import com.payangar.socle.vendor.config.ConfigFile;
 import com.payangar.socle.vendor.config.Scope;
 import com.payangar.socle.vendor.config.SettingsSource;
+import com.payangar.socle.vendor.gui.game.Game;
 import com.payangar.socle.vendor.gui.screen.GeneratedConfigScreen;
 import com.payangar.socle.vendor.gui.screen.SettingRow;
 import java.io.IOException;
@@ -42,16 +44,17 @@ public final class ServerSettingsClientGameTest implements FabricClientGameTest 
             check(8, world.getServer().computeOnServer(s -> serverConfig.get(NetworkTestMod.RANGE)), "range of a new world");
 
             openScreen(context);
-            check(true, context.computeOnClient(client -> rangeRow(client.gui.screen()).control().active),
+            check(true, context.computeOnClient(client -> rangeRow(Game.screen()).control().active),
                     "the range's control active in single player");
             // Right of the slider's track, over its value: the maximum.
-            AbstractWidget slider = context.computeOnClient(client -> rangeRow(client.gui.screen()).control());
+            AbstractWidget slider = context.computeOnClient(client -> rangeRow(Game.screen()).control());
             click(context, slider, 0.99, 0.5);
             context.clickScreenButton("gui.done");
 
-            world.getServer().waitFor(s -> serverConfig.get(NetworkTestMod.RANGE) == 64);
-            check(64, world.getServer().computeOnServer(ServerSettingsClientGameTest::savedRange), "range saved in the world");
+            // The server sends a value back once it has applied and saved it.
             context.waitFor(client -> received.get(NetworkTestMod.RANGE) == 64);
+            check(64, world.getServer().computeOnServer(s -> serverConfig.get(NetworkTestMod.RANGE)), "range on the server");
+            check(64, world.getServer().computeOnServer(ServerSettingsClientGameTest::savedRange), "range saved in the world");
         }
         // Read back: the reopened world loads the saved value, which the screen shows, editable.
         try (TestSingleplayerContext world = save.open()) {
@@ -81,7 +84,7 @@ public final class ServerSettingsClientGameTest implements FabricClientGameTest 
         double x = widget.getX() + (widget.getWidth() - 1) * fx + 0.5;
         double y = widget.getY() + (widget.getHeight() - 1) * fy + 0.5;
         context.getInput().setCursorPos(x * scale, y * scale);
-        context.getInput().pressMouse(1);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
         context.waitTicks(DOUBLE_CLICK_TICKS);
     }
 

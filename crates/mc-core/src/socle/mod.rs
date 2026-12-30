@@ -13,8 +13,8 @@
 //!   `init` when missing, never recorded, never touched again.
 //!
 //! A socle may also lay out files by code (`laid_out`), when their path or
-//! content depend on the repository: they are written, recorded and rewritten
-//! like `files`.
+//! content depend on the repository or on its settings: they are written,
+//! recorded and rewritten like `files`.
 //!
 //! Every socle also owns the files of [`SHARED`] (`templates/socle/` of this
 //! crate): the skills that serve every project type, such as the CurseForge
@@ -48,8 +48,9 @@ const AGENTS_MD: &str = "AGENTS.md";
 const CLAUDE_MD: &str = "CLAUDE.md";
 
 /// A project type's socle: where it sits in a repository, what it lays down,
-/// and how messages name its CLI.
-pub struct Socle {
+/// and how messages name its CLI. `I` holds the values of its settings, given
+/// to `init` and recorded under `[init]`.
+pub struct Socle<I> {
     /// Directory at the root of a repository of this type, which marks it
     /// (`.modpack`). It holds the socle settings and registry.
     pub dir: &'static str,
@@ -67,9 +68,12 @@ pub struct Socle {
     /// The skeleton of the project, written once by `init`.
     pub project: &'static Dir<'static>,
     /// Socle files laid out by code from the repository at the given root,
-    /// which already holds the project's own files. Written, recorded and
-    /// rewritten like `files`.
-    pub laid_out: fn(&Path) -> Result<Vec<Template>>,
+    /// which already holds the project's own files, and its settings.
+    /// Written, recorded and rewritten like `files`.
+    pub laid_out: fn(&Path, &I) -> Result<Vec<Template>>,
+    /// The values this CLI records in place of the given ones: `update`
+    /// raises what it pins. `None` when `update` keeps the values.
+    pub raised: Option<fn(&I) -> Result<I>>,
     /// Block templates: template file in `blocks`, target file in the
     /// repository, markers in the target's comment syntax.
     pub block_targets: &'static [(&'static str, &'static str, Markers)],
@@ -95,7 +99,7 @@ pub struct Block {
     pub content: String,
 }
 
-impl Socle {
+impl<I> Socle<I> {
     /// Path of the socle settings, relative to the repository root.
     pub fn config_path(&self) -> String {
         format!("{}/socle.toml", self.dir)
@@ -110,7 +114,9 @@ impl Socle {
     pub fn cli_version(&self) -> Version {
         Version::parse(self.version).expect("the crate version is semver")
     }
+}
 
+impl<I: Clone + PartialEq + Serialize + DeserializeOwned> Socle<I> {
     /// Every file of the socle, its own and the shared ones, sorted by path.
     /// A socle's own file never takes the path of a shared one: the registry
     /// would hold that path twice.
@@ -127,12 +133,12 @@ impl Socle {
         files
     }
 
-    /// Every socle file of the repository at `root`: [`Socle::socle_files`]
-    /// and those laid out by code, sorted by path. A file laid out by code
-    /// never takes the path of a template.
-    pub fn files_in(&self, root: &Path) -> Result<Vec<Template>> {
+    /// Every socle file of the repository at `root` with the settings `init`:
+    /// [`Socle::socle_files`] and those laid out by code, sorted by path. A
+    /// file laid out by code never takes the path of a template.
+    pub fn files_in(&self, root: &Path, init: &I) -> Result<Vec<Template>> {
         let mut files = self.socle_files();
-        files.extend((self.laid_out)(root)?);
+        files.extend((self.laid_out)(root, init)?);
         files.sort_by(|a, b| a.path.cmp(&b.path));
         if let Some(pair) = files.windows(2).find(|w| w[0].path == w[1].path) {
             panic!(
@@ -172,9 +178,9 @@ impl Socle {
     /// Checks the repository's socle version against the CLI's, at the start
     /// of every command that works in a repository: a newer socle is refused,
     /// an older one gives a warning, once per process, that suggests `update`.
-    pub fn check_version<I: Serialize + DeserializeOwned>(&self, root: &Path) -> Result<()> {
+    pub fn check_version(&self, root: &Path) -> Result<()> {
         static WARNED: Once = Once::new();
-        let config = SocleConfig::<I>::load(self, root)?;
+        let config = SocleConfig::load(self, root)?;
         if let Some(warning) =
             compare_versions(self, &config.version, &self.cli_version())?.enforce(self)?
         {
@@ -189,31 +195,56 @@ impl Socle {
     ///
     /// Project files that already exist are kept as they are: the socle never
     /// overwrites the project's content.
-    pub fn init<I: Serialize + DeserializeOwned>(&self, root: &Path, init: I) -> Result<()> {
+    pub fn init(&self, root: &Path, init: I) -> Result<()> {
         for template in self.project_files() {
             let path = under(root, &template.path);
             if !path.exists() {
                 write(&path, &template.contents)?;
             }
         }
-        self.write_socle(root)?.save(self, root)?;
-        link_claude_md(root)?;
+        let files = self.files_in(root, &init)?;
+        self.lay_down(root, &SocleLock::default(), &files, init)?;
+        Ok(())
+    }
+
+    /// Writes `files`, which [`Socle::files_in`] gives for the settings
+    /// `init`, and the blocks, over what the registry `old` recorded: removes
+    /// what left the socle, then records the registry and, last, the settings
+    /// at this CLI's version. Returns the paths it removed.
+    ///
+    /// Overwrites what is there: see [`Socle::overwrites`].
+    pub fn lay_down(
+        &self,
+        root: &Path,
+        old: &SocleLock,
+        files: &[Template],
+        init: I,
+    ) -> Result<Vec<String>> {
+        let new = self.write_socle(root, files)?;
+        let removed = self.remove_stale(root, old, &new)?;
+        new.save(self, root)?;
+        // A socle that writes `AGENTS.md` for the first time links it; a link
+        // deleted afterwards stays deleted.
+        if old.files.iter().all(|f| f.path != AGENTS_MD) {
+            link_claude_md(root)?;
+        }
         SocleConfig {
             version: self.cli_version().to_string(),
             init,
         }
-        .save(self, root)
+        .save(self, root)?;
+        Ok(removed)
     }
 
-    /// Writes every socle file and block, and returns the registry of what
-    /// was written.
-    pub fn write_socle(&self, root: &Path) -> Result<SocleLock> {
+    /// Writes `files` and every block, and returns the registry of what was
+    /// written.
+    fn write_socle(&self, root: &Path, files: &[Template]) -> Result<SocleLock> {
         let mut lock = SocleLock::default();
-        for template in self.files_in(root)? {
+        for template in files {
             write(&under(root, &template.path), &template.contents)?;
             lock.files.push(LockedFile {
                 sha256: sha256_bytes(&template.contents),
-                path: template.path,
+                path: template.path.clone(),
                 kind: LockedKind::File,
             });
         }
@@ -296,19 +327,48 @@ impl Socle {
         Ok(removed)
     }
 
+    /// What [`Socle::lay_down`] would overwrite that the socle did not write:
+    /// the files and blocks of the registry `old` edited by hand, and the
+    /// paths of `files` new to the registry where the repository has
+    /// something else. `None` when it would overwrite nothing.
+    pub fn overwrites(
+        &self,
+        root: &Path,
+        old: &SocleLock,
+        files: &[Template],
+    ) -> Result<Option<String>> {
+        let mut what = Vec::new();
+        let edited = self.edited_by_hand(root, old)?;
+        if !edited.is_empty() {
+            what.push(format!(
+                "socle files edited by hand since the socle wrote them:{}",
+                list(&edited)
+            ));
+        }
+        let taken = taken(root, old, files)?;
+        if !taken.is_empty() {
+            what.push(format!(
+                "files the socle now writes already exist with other contents:{}",
+                list(&taken)
+            ));
+        }
+        Ok((!what.is_empty()).then(|| what.join("\n")))
+    }
+
     /// `update`: brings the repository's socle at `root` to this CLI's
     /// version, and prints what it did.
     ///
     /// 1. Compares the repository's socle version to the CLI's; stops when
-    ///    equal and the files laid out by code have not moved, unless `force`.
+    ///    equal and neither the settings nor the files laid out by code have
+    ///    moved, unless `force`.
     /// 2. Checks every file and block of the registry against its recorded
     ///    hash, and every path the socle writes for the first time against
     ///    the file already there; stops on hand edits unless `force`.
     /// 3. Writes the socle files and blocks, removes those that left the
     ///    socle.
-    /// 4. Rewrites the registry and the version.
-    pub fn update<I: Serialize + DeserializeOwned>(&self, root: &Path, force: bool) -> Result<()> {
-        let mut config = SocleConfig::<I>::load(self, root)?;
+    /// 4. Rewrites the registry, then the version and the settings.
+    pub fn update(&self, root: &Path, force: bool) -> Result<()> {
+        let config = SocleConfig::load(self, root)?;
         let cli = self.cli_version();
         let check = compare_versions(self, &config.version, &cli)?;
         if let VersionCheck::RepoNewer { .. } = check {
@@ -323,33 +383,22 @@ impl Socle {
             }
             Err(err) => return Err(err),
         };
-        let files = self.files_in(root)?;
+        let init = match self.raised {
+            Some(raised) => raised(&config.init)?,
+            None => config.init.clone(),
+        };
+        let files = self.files_in(root, &init)?;
         // `force` rewrites the socle at the same version: a file deleted or
         // edited by hand, or a broken registry. Without it, the same version
         // still lays out again the files whose path or content follow the
         // repository (a new package, other loaders).
-        if check == VersionCheck::Equal && !force && same_files(&old, &files) {
+        if check == VersionCheck::Equal && !force && init == config.init && same_files(&old, &files)
+        {
             println!("The socle is already at version {cli}: nothing to update.");
             return Ok(());
         }
 
-        let mut blocked = Vec::new();
-        let edited = self.edited_by_hand(root, &old)?;
-        if !edited.is_empty() {
-            blocked.push(format!(
-                "socle files edited by hand since the socle wrote them:{}",
-                list(&edited)
-            ));
-        }
-        let taken = taken(root, &old, &files)?;
-        if !taken.is_empty() {
-            blocked.push(format!(
-                "files the socle now writes already exist with other contents:{}",
-                list(&taken)
-            ));
-        }
-        if !blocked.is_empty() {
-            let what = blocked.join("\n");
+        if let Some(what) = self.overwrites(root, &old, &files)? {
             if !force {
                 return Err(Error::blocked(
                     what,
@@ -362,23 +411,13 @@ impl Socle {
             tracing::warn!("{what}\noverwriting them, as --force asks");
         }
 
-        let new = self.write_socle(root)?;
-        let removed = self.remove_stale(root, &old, &new)?;
-        new.save(self, root)?;
-        // A socle that writes `AGENTS.md` for the first time links it as
-        // `init` does; a link deleted afterwards stays deleted.
-        if old.files.iter().all(|f| f.path != AGENTS_MD) {
-            link_claude_md(root)?;
-        }
-        let from = std::mem::replace(&mut config.version, cli.to_string());
-        config.save(self, root)?;
-
-        if from == cli.to_string() {
+        let removed = self.lay_down(root, &old, &files, init)?;
+        if check == VersionCheck::Equal {
             println!(
                 "Laid the socle out again at version {cli}, following the project's settings."
             );
         } else {
-            println!("Updated the socle from {from} to {cli}.");
+            println!("Updated the socle from {} to {cli}.", config.version);
         }
         for path in removed {
             println!("Removed {path}: the socle no longer writes a file there.");
@@ -543,7 +582,7 @@ fn link_claude_md(root: &Path) -> Result<()> {
 
 /// A socle without templates, for the tests of the mechanics.
 #[cfg(test)]
-pub(crate) static TEST: Socle = {
+pub(crate) static TEST: Socle<std::collections::BTreeMap<String, String>> = {
     static EMPTY: Dir<'static> = Dir::new("", &[]);
     Socle {
         dir: ".test",
@@ -553,7 +592,8 @@ pub(crate) static TEST: Socle = {
         files: &EMPTY,
         blocks: &EMPTY,
         project: &EMPTY,
-        laid_out: |_| Ok(Vec::new()),
+        laid_out: |_, _| Ok(Vec::new()),
+        raised: None,
         block_targets: &[],
         html: Markers {
             begin: "<!-- test:begin -->",
@@ -568,6 +608,8 @@ pub(crate) static TEST: Socle = {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
     /// A socle with no file of its own still lays down the shared ones, and
@@ -634,7 +676,6 @@ mod tests {
     #[test]
     fn update_links_claude_md_when_agents_md_arrives() {
         use include_dir::{DirEntry, File};
-        type Init = std::collections::BTreeMap<String, String>;
         static AGENTS: Dir<'static> = Dir::new(
             "",
             &[DirEntry::File(File::new(
@@ -657,19 +698,82 @@ mod tests {
         };
         let dir = tempfile::tempdir().unwrap();
         let link = dir.path().join(CLAUDE_MD);
-        TEST.init(dir.path(), Init::new()).unwrap();
+        TEST.init(dir.path(), Default::default()).unwrap();
         assert!(link.symlink_metadata().is_err());
 
-        with_agents("0.4.0")
-            .update::<Init>(dir.path(), false)
-            .unwrap();
+        with_agents("0.4.0").update(dir.path(), false).unwrap();
         assert_eq!(fs::read_link(&link).unwrap(), Path::new(AGENTS_MD));
 
         fs::remove_file(&link).unwrap();
-        with_agents("0.5.0")
-            .update::<Init>(dir.path(), false)
-            .unwrap();
+        with_agents("0.5.0").update(dir.path(), false).unwrap();
         assert!(link.symlink_metadata().is_err());
+    }
+
+    /// A socle whose settings hold one value, `pin`, raised to `2`, and which
+    /// lays out by code a file that follows it.
+    fn raising(version: &'static str) -> Socle<BTreeMap<String, String>> {
+        Socle {
+            version,
+            laid_out: |_, init| {
+                Ok(vec![Template {
+                    path: "laid-out.txt".into(),
+                    contents: init["pin"].clone().into_bytes().into(),
+                }])
+            },
+            raised: Some(|_| Ok(pin("2"))),
+            ..TEST
+        }
+    }
+
+    fn pin(value: &str) -> BTreeMap<String, String> {
+        BTreeMap::from([("pin".into(), value.into())])
+    }
+
+    #[test]
+    fn update_raises_the_settings_and_lays_out_the_files_from_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let laid_out = || fs::read_to_string(root.join("laid-out.txt")).unwrap();
+        raising("0.3.0").init(root, pin("1")).unwrap();
+        assert_eq!(laid_out(), "1");
+
+        raising("0.4.0").update(root, false).unwrap();
+
+        assert_eq!(laid_out(), "2");
+        let config = SocleConfig::load(&TEST, root).unwrap();
+        assert_eq!((config.version.as_str(), config.init), ("0.4.0", pin("2")));
+    }
+
+    /// The version alone does not tell that the settings are the socle's: they
+    /// are raised at the same version too.
+    #[test]
+    fn update_raises_the_settings_at_the_same_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        raising("0.3.0").init(root, pin("1")).unwrap();
+
+        raising("0.3.0").update(root, false).unwrap();
+
+        assert_eq!(fs::read_to_string(root.join("laid-out.txt")).unwrap(), "2");
+        assert_eq!(SocleConfig::load(&TEST, root).unwrap().init, pin("2"));
+    }
+
+    #[test]
+    fn a_blocked_update_keeps_the_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        raising("0.3.0").init(root, pin("1")).unwrap();
+        fs::write(root.join("laid-out.txt"), "mine").unwrap();
+
+        let err = raising("0.4.0").update(root, false).unwrap_err();
+
+        assert_eq!(err.kind(), crate::error::ErrorKind::Blocked, "{err}");
+        assert_eq!(
+            fs::read_to_string(root.join("laid-out.txt")).unwrap(),
+            "mine"
+        );
+        let config = SocleConfig::load(&TEST, root).unwrap();
+        assert_eq!((config.version.as_str(), config.init), ("0.3.0", pin("1")));
     }
 
     #[cfg(unix)]

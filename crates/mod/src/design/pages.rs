@@ -11,6 +11,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::error::{Error, Result};
+use crate::versions;
 
 use super::BRANCH;
 
@@ -108,30 +109,16 @@ pub fn push(root: &Path) -> Result<()> {
 
 /// Whether `branch` is named after a Minecraft version (`26.3`).
 pub fn is_version(branch: &str) -> bool {
-    version_key(branch).is_some()
+    versions::key(branch).is_some()
 }
 
 /// The newest Minecraft version branch among `branches`.
 fn newest(branches: &[&str]) -> Option<String> {
     branches
         .iter()
-        .filter_map(|b| version_key(b).map(|key| (key, *b)))
+        .filter_map(|b| versions::key(b).map(|key| (key, *b)))
         .max()
         .map(|(_, b)| b.to_owned())
-}
-
-/// The numbers of a Minecraft version branch (`26.3`, `1.21.10`), which
-/// order the versions; `None` for any other branch.
-fn version_key(branch: &str) -> Option<Vec<u64>> {
-    let parts: Vec<u64> = branch
-        .split('.')
-        .map(|p| {
-            (!p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
-                .then(|| p.parse().ok())
-                .flatten()
-        })
-        .collect::<Option<_>>()?;
-    (parts.len() >= 2).then_some(parts)
 }
 
 /// Runs git in `root`; returns its trimmed stdout, or an error naming what
@@ -167,12 +154,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn version_branches_are_ordered_by_their_numbers() {
-        let mut branches = vec!["26.10", "1.21.10", "26.3", "26.9", "26.3.1"];
-        branches.sort_by_key(|b| version_key(b));
-        assert_eq!(branches, ["1.21.10", "26.3", "26.3.1", "26.9", "26.10"]);
-        for other in ["design", "main", "26", "26.4/fix", "26.x", "26..3", "v26.3"] {
-            assert_eq!(version_key(other), None, "{other}");
-        }
+    fn the_newest_version_branch_is_found_among_the_others() {
+        let branches = ["design", "26.9", "26.10", "main", "26.4/fix", "1.21.10"];
+        assert_eq!(newest(&branches).as_deref(), Some("26.10"));
+        assert_eq!(newest(&["design", "main"]), None);
     }
 }

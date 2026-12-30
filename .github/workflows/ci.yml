@@ -79,16 +79,25 @@ jobs:
           tar xzf "$archive" actionlint
           ./actionlint -color .github/workflows/*.yml crates/modpack/templates/socle/.github/workflows/*.yml crates/mod/templates/socle/.github/workflows/*.yml
 
-  # Builds projects made by `mod init` with Gradle: both loaders, each alone,
+  # Builds projects made by `mod init` with Gradle, on each supported Minecraft
+  # version, as mod-tests and mod-run below: both loaders, each alone,
   # the loader metadata for each side, the client split of `common`, and the
   # shared library with its tests, client gametests included: same packages
   # and environment as the mod-tests job.
   mod-build:
     runs-on: ubuntu-24.04
+    strategy:
+      # A version that breaks does not hide the state of the others.
+      fail-fast: false
+      matrix:
+        # The versions of crates/mod/src/versions.rs, which
+        # crates/mod/tests/ci_matrix.rs compares with these.
+        minecraft: ["26.4.1", "26.3", "26.2", "26.1.2"]
     # The game servers of the generated mods' checks could hang.
     timeout-minutes: 45
     env:
       SDL_OPENGL_FORCE_SRGB_FRAMEBUFFER: skip
+      MOD_TESTS_MINECRAFT: ${{ matrix.minecraft }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -97,11 +106,13 @@ jobs:
           java-version: "25"
       # The dependencies the generated mods download (Maven artifacts and the
       # Gradle distribution), kept between runs so that a burst of runs does not
-      # get throttled by Maven Central (HTTP 429). One cache per job: a cache is
-      # saved once per key, so a shared key would miss what only the other jobs
-      # resolve. The key changes with what sets those dependencies and every
-      # day; a missing key restores the job's latest cache of the same build
-      # files, so the first run of a day downloads only what changed. A change
+      # get throttled by Maven Central (HTTP 429). One cache per Minecraft
+      # version, which this job saves: it resolves nearly all of what mod-tests
+      # and mod-run do, and they only restore it. One per job too would take
+      # more than the 10 GB GitHub keeps for a repository. The key changes with
+      # what sets those dependencies and every day; a missing key restores the
+      # version's latest cache of the same build files, so the first run of a
+      # day downloads only what changed. A change
       # to those files starts from an empty cache: restoring across it would
       # pile up every version ever resolved, since Gradle's 30-day cleanup
       # reads access times from caches/journal-1, which is not kept. Gradle's
@@ -110,7 +121,7 @@ jobs:
       - name: Key of the Gradle dependency cache
         id: gradle-key
         run: |
-          echo "prefix=gradle-deps-${{ github.job }}-${{ hashFiles('crates/mod/src/versions.rs', 'crates/mod/templates/socle/**/*.gradle*', 'crates/mod/templates/socle/**/*.kt', 'crates/mod/templates/socle/**/*.properties', 'crates/mod/templates/skeleton/*.gradle*') }}-" >> "$GITHUB_OUTPUT"
+          echo "prefix=gradle-deps-${{ matrix.minecraft }}-${{ hashFiles('crates/mod/src/versions.rs', 'crates/mod/templates/socle/**/*.gradle*', 'crates/mod/templates/socle/**/*.kt', 'crates/mod/templates/socle/**/*.properties', 'crates/mod/templates/skeleton/*.gradle*') }}-" >> "$GITHUB_OUTPUT"
           echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -145,10 +156,18 @@ jobs:
   # included.
   mod-tests:
     runs-on: ubuntu-24.04
+    strategy:
+      # A version that breaks does not hide the state of the others.
+      fail-fast: false
+      matrix:
+        # The versions of crates/mod/src/versions.rs, which
+        # crates/mod/tests/ci_matrix.rs compares with these.
+        minecraft: ["26.4.1", "26.3", "26.2", "26.1.2"]
     # The game servers and clients it starts could hang.
     timeout-minutes: 60
     env:
       SDL_OPENGL_FORCE_SRGB_FRAMEBUFFER: skip
+      MOD_TESTS_MINECRAFT: ${{ matrix.minecraft }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -158,9 +177,9 @@ jobs:
       - name: Key of the Gradle dependency cache
         id: gradle-key
         run: |
-          echo "prefix=gradle-deps-${{ github.job }}-${{ hashFiles('crates/mod/src/versions.rs', 'crates/mod/templates/socle/**/*.gradle*', 'crates/mod/templates/socle/**/*.kt', 'crates/mod/templates/socle/**/*.properties', 'crates/mod/templates/skeleton/*.gradle*') }}-" >> "$GITHUB_OUTPUT"
+          echo "prefix=gradle-deps-${{ matrix.minecraft }}-${{ hashFiles('crates/mod/src/versions.rs', 'crates/mod/templates/socle/**/*.gradle*', 'crates/mod/templates/socle/**/*.kt', 'crates/mod/templates/socle/**/*.properties', 'crates/mod/templates/skeleton/*.gradle*') }}-" >> "$GITHUB_OUTPUT"
           echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/caches/modules-2
@@ -190,7 +209,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mod-tests
+          name: mod-tests-${{ matrix.minecraft }}
           path: ${{ runner.temp }}/mod-tests/
           if-no-files-found: ignore
 
@@ -199,11 +218,19 @@ jobs:
   # profile with Sodium passes the steps of the mod workflow's `profile` job.
   mod-run:
     runs-on: ubuntu-24.04
+    strategy:
+      # A version that breaks does not hide the state of the others.
+      fail-fast: false
+      matrix:
+        # The versions of crates/mod/src/versions.rs, which
+        # crates/mod/tests/ci_matrix.rs compares with these.
+        minecraft: ["26.4.1", "26.3", "26.2", "26.1.2"]
     # The game servers and clients it starts could hang.
     timeout-minutes: 60
     env:
       # Keeps SDL on OpenGL with Mesa's software renderer.
       SDL_OPENGL_FORCE_SRGB_FRAMEBUFFER: skip
+      MOD_TESTS_MINECRAFT: ${{ matrix.minecraft }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -213,9 +240,9 @@ jobs:
       - name: Key of the Gradle dependency cache
         id: gradle-key
         run: |
-          echo "prefix=gradle-deps-${{ github.job }}-${{ hashFiles('crates/mod/src/versions.rs', 'crates/mod/templates/socle/**/*.gradle*', 'crates/mod/templates/socle/**/*.kt', 'crates/mod/templates/socle/**/*.properties', 'crates/mod/templates/skeleton/*.gradle*') }}-" >> "$GITHUB_OUTPUT"
+          echo "prefix=gradle-deps-${{ matrix.minecraft }}-${{ hashFiles('crates/mod/src/versions.rs', 'crates/mod/templates/socle/**/*.gradle*', 'crates/mod/templates/socle/**/*.kt', 'crates/mod/templates/socle/**/*.properties', 'crates/mod/templates/skeleton/*.gradle*') }}-" >> "$GITHUB_OUTPUT"
           echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/caches/modules-2
@@ -245,6 +272,6 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mod-run
+          name: mod-run-${{ matrix.minecraft }}
           path: ${{ runner.temp }}/mod-run/
           if-no-files-found: ignore

@@ -10,6 +10,7 @@ import com.payangar.socle.vendor.config.ModSide;
 import com.payangar.socle.vendor.config.Scope;
 import com.payangar.socle.vendor.config.Setting;
 import com.payangar.socle.vendor.config.SettingsSource;
+import com.payangar.socle.vendor.gui.game.Game;
 import com.payangar.socle.vendor.gui.screen.GeneratedConfigScreen;
 import com.payangar.socle.vendor.gui.screen.SettingRow;
 import com.payangar.socle.vendor.gui.screen.SettingWidgets;
@@ -100,21 +101,21 @@ public class ConfigScreenClientGameTest implements FabricClientGameTest {
         context.setScreen(() -> new GeneratedConfigScreen(
                 Component.literal("Config screen"), null, schema, Map.of(Scope.CLIENT, client, Scope.SERVER, server)));
         context.waitTick();
-        click(context, context.computeOnClient(mc -> ((GeneratedConfigScreen) mc.gui.screen()).search()), 0.5, 0.5);
+        click(context, context.computeOnClient(mc -> ((GeneratedConfigScreen) Game.screen()).search()), 0.5, 0.5);
         context.getInput().typeChars("GREET");
         context.waitTick();
         assertEquals(
                 List.of("greeting"),
-                context.computeOnClient(mc -> ((GeneratedConfigScreen) mc.gui.screen()).rows().stream()
-                        .filter(row -> row.visible)
+                context.computeOnClient(mc -> ((GeneratedConfigScreen) Game.screen()).rows().stream()
+                        .filter(row -> Game.isVisible(row))
                         .map(row -> row.setting().name())
                         .toList()),
                 "rows matching the search");
-        context.runOnClient(mc -> ((GeneratedConfigScreen) mc.gui.screen()).selectScope(Scope.SERVER));
+        context.runOnClient(mc -> ((GeneratedConfigScreen) Game.screen()).selectScope(Scope.SERVER));
         context.waitTick();
         assertEquals(
                 List.of(false, false),
-                context.computeOnClient(mc -> ((GeneratedConfigScreen) mc.gui.screen()).rows().stream()
+                context.computeOnClient(mc -> ((GeneratedConfigScreen) Game.screen()).rows().stream()
                         .map(row -> row.control().active)
                         .toList()),
                 "server controls active for a player who may not change them");
@@ -126,13 +127,13 @@ public class ConfigScreenClientGameTest implements FabricClientGameTest {
         });
         context.setScreen(WidgetGallery::new);
         context.waitTick();
-        AbstractWidget button = context.computeOnClient(mc -> ((WidgetGallery) mc.gui.screen()).button);
+        AbstractWidget button = context.computeOnClient(mc -> ((WidgetGallery) Game.screen()).button);
         hover(context, button, 0.5, 0.5);
         context.waitTicks(SETTLE_TICKS);
         assertRender(context, "vendor_widget_states");
 
         // An open dropdown above the widgets under it.
-        AbstractWidget dropdown = context.computeOnClient(mc -> ((WidgetGallery) mc.gui.screen()).dropdown);
+        AbstractWidget dropdown = context.computeOnClient(mc -> ((WidgetGallery) Game.screen()).dropdown);
         click(context, dropdown, 0.5, 0.5);
         context.getInput().setCursorPos(1, 1);
         context.waitTicks(SETTLE_TICKS);
@@ -235,7 +236,7 @@ public class ConfigScreenClientGameTest implements FabricClientGameTest {
     private static void dropdownKeys(ClientGameTestContext context) {
         context.setScreen(WidgetGallery::new);
         context.waitTick();
-        WidgetGallery gallery = context.computeOnClient(mc -> (WidgetGallery) mc.gui.screen());
+        WidgetGallery gallery = context.computeOnClient(mc -> (WidgetGallery) Game.screen());
         click(context, context.computeOnClient(mc -> gallery.dropdown), 0.5, 0.5);
         AbstractWidget list = context.computeOnClient(mc -> gallery.popup());
         // The mouse rests on the first choice; two presses of Down then Enter pick the third.
@@ -255,7 +256,7 @@ public class ConfigScreenClientGameTest implements FabricClientGameTest {
     private static void colourDrag(ClientGameTestContext context) {
         context.setScreen(WidgetGallery::new);
         context.waitTick();
-        WidgetGallery gallery = context.computeOnClient(mc -> (WidgetGallery) mc.gui.screen());
+        WidgetGallery gallery = context.computeOnClient(mc -> (WidgetGallery) Game.screen());
         ColourPicker picker = context.computeOnClient(mc -> gallery.picker);
         // The square is 64 pixels wide, the hue bar right of it after a gap of 4.
         double left = picker.getX() + Theme.PADDING;
@@ -334,7 +335,7 @@ public class ConfigScreenClientGameTest implements FabricClientGameTest {
 
     /** The row of {@code setting} in the generated screen shown. */
     private static SettingRow row(ClientGameTestContext context, Setting<?> setting) {
-        return context.computeOnClient(mc -> ((GeneratedConfigScreen) mc.gui.screen()).rows().stream()
+        return context.computeOnClient(mc -> ((GeneratedConfigScreen) Game.screen()).rows().stream()
                 .filter(row -> row.setting() == setting)
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("no row for " + setting)));
@@ -354,7 +355,7 @@ public class ConfigScreenClientGameTest implements FabricClientGameTest {
     /** A left click on {@code widget} at the fractions {@code fx} and {@code fy} of its size. */
     private static void click(ClientGameTestContext context, AbstractWidget widget, double fx, double fy) {
         hover(context, widget, fx, fy);
-        context.getInput().pressMouse(1);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
         // Two clicks closer than the game's double-click time are one double click.
         context.waitTicks(DOUBLE_CLICK_TICKS);
     }
@@ -362,7 +363,7 @@ public class ConfigScreenClientGameTest implements FabricClientGameTest {
     /** A left click at the GUI point ({@code x}, {@code y}). */
     private static void clickAt(ClientGameTestContext context, double x, double y) {
         moveTo(context, x, y);
-        context.getInput().pressMouse(1);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
         // Two clicks closer than the game's double-click time are one double click.
         context.waitTicks(DOUBLE_CLICK_TICKS);
     }

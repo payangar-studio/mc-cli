@@ -34,9 +34,9 @@ public class ResetButton extends ButtonWidget {
     }
 
     @Override
-    protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    protected void drawButton(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         active = enabled && canReset.get();
-        super.extractContents(g, mouseX, mouseY, partialTick);
+        super.drawButton(g, mouseX, mouseY, partialTick);
     }
 
     @Override

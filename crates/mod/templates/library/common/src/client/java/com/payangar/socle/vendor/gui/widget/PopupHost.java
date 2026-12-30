@@ -1,7 +1,7 @@
 package com.payangar.socle.vendor.gui.widget;
 
+import com.payangar.socle.vendor.gui.game.Game;
 import java.util.Optional;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.network.chat.Component;
 
@@ -23,6 +23,6 @@ public interface PopupHost {
 
     /** The current screen, if it is a host. */
     static Optional<PopupHost> current() {
-        return Minecraft.getInstance().gui.screen() instanceof PopupHost host ? Optional.of(host) : Optional.empty();
+        return Game.screen() instanceof PopupHost host ? Optional.of(host) : Optional.empty();
     }
 }

@@ -3,12 +3,12 @@ package com.payangar.socle.vendor.network;
 import com.payangar.socle.vendor.config.ConfigValues;
 import com.payangar.socle.vendor.config.Scope;
 import com.payangar.socle.vendor.config.SettingsSource;
+import com.payangar.socle.vendor.gui.game.Game;
 import com.payangar.socle.vendor.gui.screen.GeneratedConfigScreen;
 import java.util.Map;
 import java.util.Objects;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
-import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.permissions.Permissions;
@@ -33,13 +33,13 @@ public final class ConfigSyncClientGameTest implements FabricClientGameTest {
                 edited.set(NetworkTestMod.RANGE, 16);
                 serverConfig.update(s, base, edited);
             });
-            try (TestDedicatedServerConnection connection = server.connect()) {
+            try (var _ = server.connect()) {
                 context.waitFor(client -> received.synced());
                 check(16, context.computeOnClient(client -> received.get(NetworkTestMod.RANGE)), "range received at join");
                 ServerConfig serverOnly = NetworkTestMod.SERVER_NETWORK.serverConfig();
                 check(4, server.computeOnServer(s -> serverOnly.get(NetworkTestMod.SERVER_RANGE)), "range of a server-only mod");
 
-                NameAndId player = server.computeOnServer(s -> connection.getServerPlayer().nameAndId());
+                NameAndId player = server.computeOnServer(s -> s.getPlayerList().getPlayers().getFirst().nameAndId());
                 server.runOnServer(s -> s.getPlayerList().op(player));
                 context.waitFor(client -> Objects.requireNonNull(client.player).permissions()
                         .hasPermission(Permissions.COMMANDS_GAMEMASTER));
@@ -50,7 +50,7 @@ public final class ConfigSyncClientGameTest implements FabricClientGameTest {
                 context.setScreen(() -> new GeneratedConfigScreen(Component.literal("Server settings"), null,
                         NetworkTestMod.SCHEMA, Map.of(Scope.SERVER, source)));
                 context.waitTick();
-                check(false, context.computeOnClient(client -> ((GeneratedConfigScreen) client.gui.screen()).rows()
+                check(false, context.computeOnClient(client -> ((GeneratedConfigScreen) Game.screen()).rows()
                         .stream()
                         .anyMatch(row -> row.control().active)), "a server setting's control active");
                 context.setScreen(() -> null);

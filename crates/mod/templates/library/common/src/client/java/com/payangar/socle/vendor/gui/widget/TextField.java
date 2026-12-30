@@ -2,6 +2,7 @@ package com.payangar.socle.vendor.gui.widget;
 
 import com.payangar.socle.vendor.gui.Draw;
 import com.payangar.socle.vendor.gui.Theme;
+import com.payangar.socle.vendor.gui.game.Game;
 import java.util.Objects;
 import java.util.function.Predicate;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -121,7 +122,7 @@ public class TextField extends Widget {
         Draw.fill(g, getX(), getY(), getWidth(), getHeight(), face);
         Draw.bevel(g, getX() + 1, getY() + 1, getWidth() - 2, getHeight() - 2, Theme.BEVEL_DARK, Theme.BEVEL_LIGHT);
         Draw.outline(g, getX(), getY(), getWidth(), getHeight(), border);
-        box.extractRenderState(g, mouseX, mouseY, partialTick);
+        Game.draw(box, g, mouseX, mouseY, partialTick);
     }
 
     /** {@code event} moved inside the text, so that a click on the margin still lands. */
@@ -168,7 +169,7 @@ public class TextField extends Widget {
 
     @Override
     public boolean capturesInput() {
-        return box.capturesInput();
+        return box.canConsumeInput();
     }
 
     @Override

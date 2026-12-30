@@ -30,7 +30,7 @@ The gametests of each loader belong to a test mod, `<id>_gametest`, loaded only 
 
 ## Screenshot references
 
-References live in `fabric/src/gametest/resources/templates/`. They are renders of CI (Mesa's software renderer, OpenGL pinned in `options.txt`), never of a local GPU. To add or update one:
+References live in `fabric/src/gametest/resources/templates/`. They are renders of CI (Mesa's software renderer, OpenGL pinned in `options.txt`), never of a local GPU. A port to another Minecraft version regenerates those whose render changes. To add or update one:
 
 1. Push; the `client` job uploads the renders as the `screenshots` artifact.
 2. `gh run download <run id> -n screenshots -D <dir>`
@@ -48,7 +48,7 @@ References live in `fabric/src/gametest/resources/templates/`. They are renders 
 | `both-optional` | `server-starts`, `modded-client-joins`, `vanilla-client-joins`, `modded-client-joins-unmodded-server` |
 
 - The mod set of a side with the mod is its jar (`./gradlew :<loader>:jar`, run by `mod test`) and its required dependencies; only Fabric API is fetched so far, another required dependency fails the run. A side without the mod has its loader only.
-- The client is launched by HeadlessMC (pinned version, downloaded into the machine cache), without a display and with an offline account: the vanilla client, Fabric's, or NeoForge's (installed by its installer).
+- The client is launched by HeadlessMC (pinned version, downloaded into the machine cache), without a display and with an offline account: the vanilla client, Fabric's, or NeoForge's (installed by its installer). From Minecraft 26.4, it is a copy of HeadlessMC that `mod test` patches once with the project's JDK: the pinned version cannot start these clients.
 - The verdict comes from the server's log: the player joined and is still there after `--ticks` (200 by default), or was refused with the expected message. A case with the mod also checks that each side with the mod loaded it.
 - Each case writes the server's log, the client's game directory and HeadlessMC's output under `runs/sides/<loader>/<case>/`.
 - What the mod's feature does in game is not part of the matrix: client gametests cover it, on a server that has the same mods.

@@ -40,7 +40,7 @@ pub const HASH: Markers = Markers {
 };
 
 /// The modpack socle.
-pub static SOCLE: Socle = Socle {
+pub static SOCLE: Socle<InitValues> = Socle {
     dir: SOCLE_DIR,
     bin: "modpack",
     tool: "mc-cli",
@@ -48,7 +48,8 @@ pub static SOCLE: Socle = Socle {
     files: &FILES,
     blocks: &BLOCKS,
     project: &PROJECT,
-    laid_out: |_| Ok(Vec::new()),
+    laid_out: |_, _| Ok(Vec::new()),
+    raised: None,
     block_targets: &[
         ("agents.md", "AGENTS.md", HTML),
         ("gitignore", ".gitignore", HASH),
@@ -62,7 +63,7 @@ pub static SOCLE: Socle = Socle {
 /// every command that works in a repository: a newer socle is refused, an
 /// older one gives a warning, once per process, that suggests `modpack update`.
 pub fn check_version(root: &Path) -> Result<()> {
-    SOCLE.check_version::<InitValues>(root)
+    SOCLE.check_version(root)
 }
 
 /// Creates a modpack repository in `root`, which must not hold `.modpack/`

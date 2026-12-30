@@ -25,7 +25,7 @@ pub struct SocleConfig<I> {
 }
 
 impl<I: Serialize + DeserializeOwned> SocleConfig<I> {
-    pub fn parse(socle: &Socle, text: &str) -> Result<Self> {
+    pub fn parse(socle: &Socle<I>, text: &str) -> Result<Self> {
         super::parse_toml(
             text,
             &socle.config_path(),
@@ -36,9 +36,13 @@ impl<I: Serialize + DeserializeOwned> SocleConfig<I> {
         )
     }
 
-    pub fn to_toml(&self, socle: &Socle) -> String {
+    pub fn to_toml(&self, socle: &Socle<I>) -> String {
+        let update = match socle.raised {
+            Some(_) => "rewrites the version and the values",
+            None => "rewrites the version and keeps the values",
+        };
         format!(
-            "# Managed by {}. `{} update` rewrites the version and keeps the values.\n\n{}",
+            "# Managed by {}. `{} update` {update}.\n\n{}",
             socle.tool,
             socle.bin,
             super::to_toml(self)
@@ -46,11 +50,11 @@ impl<I: Serialize + DeserializeOwned> SocleConfig<I> {
     }
 
     /// Reads the socle settings under the repository root.
-    pub fn load(socle: &Socle, root: &Path) -> Result<Self> {
+    pub fn load(socle: &Socle<I>, root: &Path) -> Result<Self> {
         Self::parse(socle, &super::read_file(&root.join(socle.config_path()))?)
     }
 
-    pub fn save(&self, socle: &Socle, root: &Path) -> Result<()> {
+    pub fn save(&self, socle: &Socle<I>, root: &Path) -> Result<()> {
         super::write_file(&root.join(socle.config_path()), &self.to_toml(socle))
     }
 }
@@ -85,7 +89,7 @@ pub enum LockedKind {
 }
 
 impl SocleLock {
-    pub fn parse(socle: &Socle, text: &str) -> Result<Self> {
+    pub fn parse<I>(socle: &Socle<I>, text: &str) -> Result<Self> {
         super::parse_toml(
             text,
             &socle.lock_path(),
@@ -97,7 +101,7 @@ impl SocleLock {
     }
 
     /// The canonical text, sorted by path.
-    pub fn to_toml(&self, socle: &Socle) -> String {
+    pub fn to_toml<I>(&self, socle: &Socle<I>) -> String {
         let mut sorted = self.clone();
         sorted.files.sort_by(|a, b| a.path.cmp(&b.path));
         format!(
@@ -107,11 +111,11 @@ impl SocleLock {
         )
     }
 
-    pub fn load(socle: &Socle, root: &Path) -> Result<Self> {
+    pub fn load<I>(socle: &Socle<I>, root: &Path) -> Result<Self> {
         Self::parse(socle, &super::read_file(&root.join(socle.lock_path()))?)
     }
 
-    pub fn save(&self, socle: &Socle, root: &Path) -> Result<()> {
+    pub fn save<I>(&self, socle: &Socle<I>, root: &Path) -> Result<()> {
         super::write_file(&root.join(socle.lock_path()), &self.to_toml(socle))
     }
 }
@@ -133,7 +137,7 @@ pub enum VersionCheck {
 }
 
 /// Compares the repository's socle version to `cli`.
-pub fn compare_versions(socle: &Socle, repo: &str, cli: &Version) -> Result<VersionCheck> {
+pub fn compare_versions<I>(socle: &Socle<I>, repo: &str, cli: &Version) -> Result<VersionCheck> {
     let repo = Version::parse(repo).map_err(|e| {
         Error::usage(
             format!("{} has an invalid version `{repo}`", socle.config_path()),
@@ -156,7 +160,7 @@ pub fn compare_versions(socle: &Socle, repo: &str, cli: &Version) -> Result<Vers
 
 impl VersionCheck {
     /// What a command does about it: nothing, a warning to show, or a refusal.
-    pub fn enforce(&self, socle: &Socle) -> Result<Option<String>> {
+    pub fn enforce<I>(&self, socle: &Socle<I>) -> Result<Option<String>> {
         match self {
             VersionCheck::Equal => Ok(None),
             VersionCheck::RepoOlder { repo, cli } => Ok(Some(format!(

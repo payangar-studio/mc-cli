@@ -3,7 +3,6 @@
 
 use crate::context::Context;
 use crate::error::Result;
-use crate::model::socle::InitValues;
 use crate::socle::SOCLE;
 
 #[derive(Debug, clap::Args)]
@@ -15,5 +14,5 @@ pub struct Args {
 
 pub fn run(args: Args, ctx: &Context) -> Result<()> {
     let root = ctx.require_root_unchecked()?;
-    SOCLE.update::<InitValues>(root, args.force)
+    SOCLE.update(root, args.force)
 }

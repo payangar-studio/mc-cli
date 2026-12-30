@@ -42,20 +42,24 @@ image, and take from them:
 - how many colors a material uses, how far apart they are, and whether the
   shadows shift in hue rather than only darken;
 - where the light comes from (top left for items);
-- the outline: an item has a dark tinted one, a full block has none;
-- for a variant of a vanilla block (an ore, a wood), the ground: keep its
-  pixels and draw only what changes.
+- the outline: an item has a dark tinted one, a full block has none around
+  it, but a shape set into a block may need a dark edge to stand out;
+- for a variant of a vanilla block (an ore, a wood), the ground: copy its
+  rows from the text and draw over them. The draft is the whole image,
+  ground included, not only what you add.
 
 Take the style, not the image: a recolored vanilla texture is not a draft.
 
 ## Draw, look, fix
 
 1. Write the whole sprite as text.
-2. Look at the enlarged image. Judge the small versions and the silhouette
-   at the bottom first, since that is how the game shows it: does it read
-   at once? Then use the large one to find the pixels to change.
+2. Look at the enlarged image. Judge the bottom row first, since that is
+   how small the game shows it: the texture at its size then twice it, each
+   on light and on dark, then its silhouette if it has transparent pixels.
+   Does it read at once? Then use the large one to find the pixels to change.
 3. For a block, look at the 3x3 tiling at the right: no visible seam, no
-   spot or line that repeats and draws the eye.
+   spot or line that repeats and draws the eye. A few big shapes always
+   repeat: vary their size and spacing.
 4. Check that all the person asked for is there, that the light is
    consistent, and that a lone pixel is there on purpose (a glint), not
    noise.

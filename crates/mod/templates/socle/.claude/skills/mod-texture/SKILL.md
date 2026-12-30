@@ -12,7 +12,7 @@ everything around them, then export the result once they agree.
 
 - The texture's path under `textures/`, without extension, as the game
   references it: `block/ruby_ore` for `<modid>:block/ruby_ore`. Check the
-  model or the code that uses it, so that the name matches.
+  model or the code that uses it, if there is one, so that the name matches.
 - Pick the size: 16x16 for a block or an item, the vanilla size for a GUI or
   an entity (the size of the vanilla texture it imitates).
 - Vanilla names are paths under `textures/` in the client jar:
@@ -48,7 +48,8 @@ mod texture view <texture>                        # the image in the editor
 5. Tell the person what you drew, and that they can paint over it or ask for
    changes. Wait for their answer.
 6. For a correction, always run `view <texture>` first and start from what
-   it prints: it holds what the person changed since, saved or not. Send
+   it prints: it holds what the person changed since, saved or not. Its
+   palette has keys of its own: match them to yours by color. Send
    the result as a new draft, then `view` it again: a transparent pixel of
    the draft lets the layers below show.
 

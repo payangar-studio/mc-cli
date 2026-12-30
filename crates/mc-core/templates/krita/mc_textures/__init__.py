@@ -198,8 +198,9 @@ def cmd_export(path, png):
     return {"png": png}
 
 
-# The layer to make active in a document that is not shown, by file name:
-# Krita sets the active layer of the document it shows only.
+# The draft to make active in a document that is not shown, by file name:
+# Krita sets the active layer of the document it shows only. Kept by its
+# name, as the document may be closed, then opened again, in the meantime.
 PENDING = {}
 
 
@@ -207,14 +208,17 @@ def _activate(doc, layer):
     if Krita.instance().activeDocument() == doc:
         doc.setActiveNode(layer)
     else:
-        PENDING[doc.fileName()] = layer
+        PENDING[doc.fileName()] = layer.name()
 
 
 def _activate_pending():
     doc = Krita.instance().activeDocument()
-    layer = PENDING.pop(doc.fileName(), None) if doc else None
-    if layer is not None:
-        doc.setActiveNode(layer)
+    name = PENDING.pop(doc.fileName(), None) if doc else None
+    if name is None:
+        return
+    for _, layer in _drafts(doc.topLevelNodes()):
+        if layer.name() == name:
+            doc.setActiveNode(layer)
 
 
 def _drafts(nodes):

@@ -240,7 +240,7 @@ impl Sprite {
     /// An image to look at. On top, the sprite enlarged on a checkerboard,
     /// one square per pixel, and when `tiled` a 3x3 tiling at its right.
     /// Below, the sprite at its size and twice it, on light and on dark, then
-    /// its silhouette.
+    /// its silhouette when it has transparent pixels.
     pub fn enlarged(&self, tiled: bool) -> Sprite {
         const GROUND: [u8; 4] = [40, 38, 46, 255];
         const LIGHT: [u8; 4] = [232, 224, 208, 255];
@@ -262,13 +262,15 @@ impl Sprite {
         let light = Sprite::filled(w, h, LIGHT);
         let dark = Sprite::filled(w, h, DARK);
         // Each sprite over its ground, at a scale.
-        let small = [
+        let mut small = vec![
             (self, &light, 1),
             (self, &dark, 1),
             (self, &light, 2),
             (self, &dark, 2),
-            (&silhouette, &light, 2),
         ];
+        if self.pixels.contains(&TRANSPARENT) {
+            small.push((&silhouette, &light, 2));
+        }
 
         let big = w * scale;
         let top = PAD + big + if tiled { PAD + big } else { 0 } + PAD;

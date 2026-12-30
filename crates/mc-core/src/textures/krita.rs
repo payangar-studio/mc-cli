@@ -208,6 +208,21 @@ impl Krita {
         Ok(())
     }
 
+    /// Whether the running Krita has the source at `path` open; `None` when
+    /// no Krita runs.
+    fn has_open(&self, path: &Path) -> Result<Option<bool>> {
+        let Some(state) = self.try_request(&json!({"cmd": "state"}))? else {
+            return Ok(None);
+        };
+        let real = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let target = real(path);
+        let documents = state["documents"].as_array().into_iter().flatten();
+        let open = documents
+            .filter_map(Value::as_str)
+            .any(|d| real(Path::new(d)) == target);
+        Ok(Some(open))
+    }
+
     fn start(&self) -> Result<()> {
         let mut command = Command::new(&self.program);
         command
@@ -320,6 +335,33 @@ impl Editor for Krita {
         Ok(())
     }
 
+    fn draft(&self, path: &Path, draft: &[u8], index: &Path) -> Result<()> {
+        self.install(index)?;
+        self.running()?;
+        // Opening shows the source: one that is open already stays where it
+        // is, so that the person keeps drawing in the one they look at.
+        if self.has_open(path)? != Some(true) {
+            self.request(json!({"cmd": "reload"}))?;
+            self.request(json!({"cmd": "open", "path": path}))?;
+        }
+        let dir = tempfile::tempdir().context("creating a temporary directory")?;
+        let png = dir.path().join("draft.png");
+        fs::write(&png, draft).context(format!("writing {}", png.display()))?;
+        self.request(json!({"cmd": "draft", "path": path, "png": png}))?;
+        Ok(())
+    }
+
+    fn image(&self, path: &Path) -> Result<Vec<u8>> {
+        if self.has_open(path)? != Some(true) {
+            return kra::merged_image(path);
+        }
+        self.running()?;
+        let dir = tempfile::tempdir().context("creating a temporary directory")?;
+        let png = dir.path().join("image.png");
+        self.request(json!({"cmd": "image", "path": path, "png": png}))?;
+        fs::read(&png).context(format!("reading {}", png.display()))
+    }
+
     fn active(&self) -> Result<Option<PathBuf>> {
         let Some(state) = self.try_request(&json!({"cmd": "state"}))? else {
             return Ok(None);
@@ -328,17 +370,7 @@ impl Editor for Krita {
     }
 
     fn export(&self, path: &Path, png: &Path) -> Result<()> {
-        if let Some(state) = self.try_request(&json!({"cmd": "state"}))? {
-            let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-            let open = state["documents"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|d| {
-                    d.as_str()
-                        .map(|d| fs::canonicalize(d).unwrap_or_else(|_| PathBuf::from(d)))
-                        .is_some_and(|d| d == target)
-                });
+        if let Some(open) = self.has_open(path)? {
             if !open {
                 // A second Krita, as `--export` starts, waits for the
                 // running one to close (seen on Windows).

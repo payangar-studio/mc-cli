@@ -8,11 +8,18 @@ use std::path::{Path, PathBuf};
 use assert_cmd::Command;
 use predicates::prelude::*;
 
+#[cfg(unix)]
+#[path = "../../modpack/tests/common/mod.rs"]
+mod common;
+
 /// The binary without a terminal, with a machine configuration of its own.
 fn bin(dir: &Path) -> Command {
     let mut cmd = Command::cargo_bin("mod").unwrap();
     cmd.current_dir(dir)
         .env_remove("RUST_LOG")
+        .env_remove("ORCA_CLI_COMMAND")
+        .env_remove("ORCA_TERMINAL_HANDLE")
+        .env_remove("ORCA_DEV_REPO_ROOT")
         .env("XDG_CONFIG_HOME", dir.join(".machine-config"));
     cmd
 }
@@ -169,4 +176,109 @@ fn viewing_a_texture_without_source_names_the_ways_to_have_one() {
             "art/textures/block/ruby_ore.kra does not exist",
         ))
         .stderr(predicate::str::contains("--vanilla"));
+}
+
+const HAND_OVER: [&str; 5] = [
+    "texture",
+    "generate",
+    "block/ruby_ore",
+    "a ruby ore, few big gems",
+    "--worker",
+];
+
+/// Orca played by a script that writes its arguments, one per line, to
+/// `orca-args`, then runs `end`.
+#[cfg(unix)]
+fn fake_orca(dir: &Path, end: &str) -> PathBuf {
+    let orca = dir.join("fake-orca");
+    let args = dir.join("orca-args");
+    common::write_executable(
+        &orca,
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n{end}\n",
+            args.display()
+        ),
+    );
+    orca
+}
+
+#[cfg(unix)]
+#[test]
+fn an_agent_hands_a_texture_to_a_worker_it_supervises() {
+    let (tmp, root) = init_repo();
+    let orca = fake_orca(tmp.path(), "echo 'the receipt'");
+    bin(tmp.path())
+        .current_dir(&root)
+        .env("ORCA_CLI_COMMAND", &orca)
+        .args(HAND_OVER)
+        .args(["--size", "32x32", "--reference", "block/diamond_ore"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("the receipt"));
+
+    let root = fs::canonicalize(&root).unwrap();
+    let spec = root.join("build/textures/worker/block/ruby_ore.md");
+    let args = fs::read_to_string(tmp.path().join("orca-args")).unwrap();
+    assert_eq!(
+        args.lines().collect::<Vec<_>>(),
+        [
+            "orchestration",
+            "worker-start",
+            "--environment",
+            "local",
+            "--worktree",
+            "current",
+            "--agent",
+            "claude",
+            "--keep-open",
+            "--task-title",
+            "Texture block/ruby_ore",
+            "--spec-file",
+            spec.to_str().unwrap(),
+        ]
+    );
+    let spec = fs::read_to_string(spec).unwrap();
+    for part in [
+        root.to_str().unwrap(),
+        "a ruby ore, few big gems",
+        "Size: 32x32.",
+        "`block/diamond_ore`",
+        "art/textures/block/ruby_ore.kra",
+        "fabric/src/main/resources/assets/ruby_mod/textures/block/ruby_ore.png",
+        "commit nothing",
+    ] {
+        assert!(spec.contains(part), "{part} is missing from:\n{spec}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn what_orca_says_of_a_failed_start_is_shown() {
+    let (tmp, root) = init_repo();
+    let orca = fake_orca(
+        tmp.path(),
+        "echo 'run it again with --retry-request 7' >&2; exit 1",
+    );
+    bin(tmp.path())
+        .current_dir(&root)
+        .env("ORCA_CLI_COMMAND", &orca)
+        .args(HAND_OVER)
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains(
+            "run it again with --retry-request 7",
+        ));
+}
+
+#[test]
+fn handing_a_texture_over_without_orca_says_the_option_needs_it() {
+    let (tmp, root) = init_repo();
+    bin(tmp.path())
+        .current_dir(&root)
+        .env("PATH", tmp.path())
+        .args(HAND_OVER)
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("--worker needs Orca"));
+    assert!(!root.join("build").exists());
 }

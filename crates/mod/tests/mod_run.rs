@@ -102,8 +102,9 @@ fn java_in(dir: &Path) -> Vec<String> {
 }
 
 /// The profile's options survive the game's start: `preferredGraphicsBackend`
-/// is one the game resets in an options.txt without a data version. Closing
-/// the client then stops the server through RCON, and `mod run` with it.
+/// is one the game resets in an options.txt without a data version (26.1.2 does
+/// not know it, and drops it when it saves its options). Closing the client
+/// then stops the server through RCON, and `mod run` with it.
 #[test]
 #[ignore = "downloads Gradle, Fabric, Minecraft and Lithium; needs Xvfb"]
 fn the_client_joins_the_dev_server() {
@@ -195,9 +196,10 @@ fn the_client_joins_the_dev_server() {
     );
     let options = fs::read_to_string(multi.join("options.txt")).unwrap();
     assert!(
-        options
-            .lines()
-            .any(|l| l == "preferredGraphicsBackend:\"opengl\""),
+        minecraft::tested().minecraft == "26.1.2"
+            || options
+                .lines()
+                .any(|l| l == "preferredGraphicsBackend:\"opengl\""),
         "the profile's option was reset:\n{options}"
     );
     assert!(

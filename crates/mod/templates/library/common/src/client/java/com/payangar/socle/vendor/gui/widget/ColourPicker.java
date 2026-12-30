@@ -1,5 +1,6 @@
 package com.payangar.socle.vendor.gui.widget;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.payangar.socle.vendor.gui.Draw;
 import com.payangar.socle.vendor.gui.Theme;
 import java.util.Locale;
@@ -241,7 +242,7 @@ public class ColourPicker extends Container {
         if (!isActive() || !isMouseOver(event.x(), event.y())) {
             return false;
         }
-        Area area = event.button() == 1 ? areaAt(event.x(), event.y()) : null;
+        Area area = event.button() == InputConstants.MOUSE_BUTTON_LEFT ? areaAt(event.x(), event.y()) : null;
         if (area != null) {
             setFocused(null);
             dragging = area;

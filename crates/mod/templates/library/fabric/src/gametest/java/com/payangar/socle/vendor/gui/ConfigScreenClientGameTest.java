@@ -355,7 +355,7 @@ public class ConfigScreenClientGameTest implements FabricClientGameTest {
     /** A left click on {@code widget} at the fractions {@code fx} and {@code fy} of its size. */
     private static void click(ClientGameTestContext context, AbstractWidget widget, double fx, double fy) {
         hover(context, widget, fx, fy);
-        context.getInput().pressMouse(1);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
         // Two clicks closer than the game's double-click time are one double click.
         context.waitTicks(DOUBLE_CLICK_TICKS);
     }
@@ -363,7 +363,7 @@ public class ConfigScreenClientGameTest implements FabricClientGameTest {
     /** A left click at the GUI point ({@code x}, {@code y}). */
     private static void clickAt(ClientGameTestContext context, double x, double y) {
         moveTo(context, x, y);
-        context.getInput().pressMouse(1);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
         // Two clicks closer than the game's double-click time are one double click.
         context.waitTicks(DOUBLE_CLICK_TICKS);
     }

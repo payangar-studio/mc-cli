@@ -1,6 +1,7 @@
 package com.payangar.socle.vendor.network;
 
 import com.google.gson.JsonParser;
+import com.mojang.blaze3d.platform.InputConstants;
 import com.payangar.socle.vendor.config.ConfigFile;
 import com.payangar.socle.vendor.config.Scope;
 import com.payangar.socle.vendor.config.SettingsSource;
@@ -83,7 +84,7 @@ public final class ServerSettingsClientGameTest implements FabricClientGameTest 
         double x = widget.getX() + (widget.getWidth() - 1) * fx + 0.5;
         double y = widget.getY() + (widget.getHeight() - 1) * fy + 0.5;
         context.getInput().setCursorPos(x * scale, y * scale);
-        context.getInput().pressMouse(1);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
         context.waitTicks(DOUBLE_CLICK_TICKS);
     }
 

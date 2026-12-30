@@ -15,6 +15,7 @@ one it installed. Edits here are overwritten.
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -197,6 +198,76 @@ def cmd_export(path, png):
     return {"png": png}
 
 
+# The draft to make active in a document that is not shown, by file name:
+# Krita sets the active layer of the document it shows only. Kept by its
+# name, as the document may be closed, then opened again, in the meantime.
+PENDING = {}
+
+
+def _activate(doc, layer):
+    if Krita.instance().activeDocument() == doc:
+        doc.setActiveNode(layer)
+    else:
+        PENDING[doc.fileName()] = layer.name()
+
+
+def _activate_pending():
+    doc = Krita.instance().activeDocument()
+    name = PENDING.pop(doc.fileName(), None) if doc else None
+    if name is None:
+        return
+    for _, layer in _drafts(doc.topLevelNodes()):
+        if layer.name() == name:
+            doc.setActiveNode(layer)
+
+
+def _drafts(nodes):
+    """The layers `cmd_draft` made, `draft <n>`, groups included. A draft the
+    person renamed is theirs."""
+    for node in nodes:
+        match = re.fullmatch(r"draft (\d+)", node.name())
+        if match:
+            yield int(match.group(1)), node
+        yield from _drafts(node.childNodes())
+
+
+def cmd_draft(path, png):
+    """Puts the image `png` on a new layer above the others, the active one,
+    and hides the previous drafts. The document is left unsaved."""
+    doc = _find(path)
+    if doc is None:
+        raise RuntimeError(f"{path} is not open in Krita")
+    if (doc.colorModel(), doc.colorDepth()) != ("RGBA", "U8"):
+        raise RuntimeError("the document is no longer in 8-bit RGB: convert it back "
+                           "with Image > Convert Image Color Space")
+    doc.waitForDone()
+    image, data = _image_bytes(QImage(png))
+    drafts = list(_drafts(doc.topLevelNodes()))
+    name = f"draft {max((n for n, _ in drafts), default=0) + 1}"
+    layer = doc.createNode(name, "paintlayer")
+    layer.setPixelData(data, 0, 0, image.width(), image.height())
+    doc.rootNode().addChildNode(layer, None)
+    for _, node in drafts:
+        node.setVisible(False)
+    _activate(doc, layer)
+    doc.refreshProjection()
+    doc.waitForDone()
+    doc.setModified(True)
+    return {"layer": name}
+
+
+def cmd_image(path, png):
+    """Writes the visible image of the open document at `path` to `png`,
+    without saving the document."""
+    doc = _find(path)
+    if doc is None:
+        raise RuntimeError(f"{path} is not open in Krita")
+    doc.waitForDone()
+    if not doc.projection(0, 0, doc.width(), doc.height()).save(png, "PNG"):
+        raise RuntimeError(f"Krita could not write {png}")
+    return {"png": png}
+
+
 def cmd_reload():
     """Reloads the docker's index, after mc-cli changed `settings.json`."""
     for docker in DOCKERS:
@@ -206,7 +277,8 @@ def cmd_reload():
 
 COMMANDS = {
     "version": cmd_version, "state": cmd_state, "new": cmd_new, "open": cmd_open,
-    "close": cmd_close, "export": cmd_export, "reload": cmd_reload,
+    "close": cmd_close, "export": cmd_export, "draft": cmd_draft, "image": cmd_image,
+    "reload": cmd_reload,
 }
 
 
@@ -345,7 +417,8 @@ class McTexturesDocker(DockWidget):
         self.count.setText(f"{len(self.results)} textures")
 
     def canvasChanged(self, canvas):
-        pass
+        # Once Krita is done showing the document.
+        QTimer.singleShot(0, _activate_pending)
 
 
 Krita.instance().addExtension(McTexturesExtension(Krita.instance()))

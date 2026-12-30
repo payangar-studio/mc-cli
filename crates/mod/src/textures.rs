@@ -14,6 +14,9 @@ pub const ART: &str = "art/textures";
 /// The sources' extension.
 pub const SOURCE_EXTENSION: &str = "kra";
 
+/// Where `mod texture view` writes its images, out of git.
+pub const VIEWS: &str = "build/textures/view";
+
 /// Checks a texture's path under `textures/`: `block/ruby_ore`.
 pub fn check_name(name: &str, what: &str) -> Result<()> {
     let valid = !name.is_empty()
@@ -39,6 +42,11 @@ pub fn check_name(name: &str, what: &str) -> Result<()> {
 /// The source of `texture`.
 pub fn source(root: &Path, texture: &str) -> PathBuf {
     joined(root, &format!("{ART}/{texture}.{SOURCE_EXTENSION}"))
+}
+
+/// The enlarged image of `texture`, a name under [`VIEWS`].
+pub fn view(root: &Path, texture: &str) -> PathBuf {
+    joined(root, &format!("{VIEWS}/{texture}.png"))
 }
 
 /// `base` with the `/`-separated `relative` added part by part, so that a

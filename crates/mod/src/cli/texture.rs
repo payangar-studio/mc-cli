@@ -1,22 +1,27 @@
-//! `mod texture open|export`: a texture a person draws in their editor. The
-//! CLI prepares the source (vanilla layers and references, the editor set up
-//! for pixel art), then writes the PNG into the mod's assets. The editor is
+//! `mod texture`: a texture a person draws in their editor, or reworks from
+//! an agent's draft. The CLI prepares the source (vanilla layers and
+//! references, the editor set up for pixel art), carries drafts into it and
+//! the image back, then writes the PNG into the mod's assets. The editor is
 //! the person's, `[textures]` of the machine configuration; the socle's
-//! `mod-texture` skill drives both commands.
+//! `mod-texture` skill drives the commands.
 
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
 use mc_core::fetch::Http;
-use mc_core::machine_config;
-use mc_core::textures::{self, NewSource, kra, vanilla};
+use mc_core::textures::sprite::Sprite;
+use mc_core::textures::{self, EditorKind, NewSource, kra, vanilla};
+use mc_core::{claude, machine_config};
 
 use crate::context::Context;
 use crate::error::{Context as _, Error, Result};
 use crate::model::mod_toml::ModToml;
 use crate::model::socle::SocleConfig;
 use crate::socle::SOCLE;
-use crate::textures::{check_name, png, shown, source, texture_of};
+use crate::textures::{check_name, png, shown, source, texture_of, view as view_png};
+
+/// The size of a new source, that of a vanilla block or item.
+const DEFAULT_SIZE: (u32, u32) = (16, 16);
 
 #[derive(Debug, clap::Args)]
 pub struct Args {
@@ -30,6 +35,12 @@ pub enum Action {
     Open(OpenArgs),
     /// Write a texture's PNG into the mod's assets from its source
     Export(ExportArgs),
+    /// Open a Claude conversation in this terminal that drafts a texture and reworks it with the person
+    Generate(GenerateArgs),
+    /// Put a draft on a new layer of a texture's source in the person's editor, and hide the previous drafts; a missing source is created
+    Draft(DraftArgs),
+    /// Print a texture as sprite text, as the editor shows it, saved or not, and write it enlarged to a PNG
+    View(ViewArgs),
 }
 
 #[derive(Debug, clap::Args)]
@@ -53,12 +64,55 @@ pub struct ExportArgs {
     pub texture: Option<String>,
 }
 
+#[derive(Debug, clap::Args)]
+pub struct GenerateArgs {
+    /// The texture's path under textures/, without extension: block/ruby_ore
+    pub texture: String,
+    /// What the texture shows, in the person's words
+    pub request: String,
+    /// Size of a new source, <width>x<height>; 16x16 by default
+    #[arg(long)]
+    pub size: Option<String>,
+    /// A vanilla texture to study before drawing, such as block/diamond_ore; repeatable
+    #[arg(long = "reference", value_name = "VANILLA")]
+    pub references: Vec<String>,
+    /// The editor to draw in; by default the machine configuration's
+    #[arg(long = "in", value_name = "EDITOR", value_parser = EditorKind::ALL.map(EditorKind::key))]
+    pub editor: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct DraftArgs {
+    /// The texture's path under textures/, without extension: block/ruby_ore
+    pub texture: String,
+    /// The draft: a PNG, or a sprite text (a palette such as `r = #c2304a  note`, a `---` line, one character per pixel, `.` being transparent)
+    pub file: PathBuf,
+    /// Size of a new source, <width>x<height>; 16x16 by default
+    #[arg(long)]
+    pub size: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ViewArgs {
+    /// The texture's path under textures/, without extension: block/ruby_ore
+    pub texture: String,
+    /// Look at this file, a PNG or a sprite text, as the texture: a draft before it goes to the editor
+    #[arg(long, conflicts_with = "vanilla")]
+    pub file: Option<PathBuf>,
+    /// Look at Minecraft's own texture of that path
+    #[arg(long)]
+    pub vanilla: bool,
+}
+
 pub fn run(args: Args, ctx: &Context) -> Result<()> {
     let root = ctx.require_root()?;
     let editor = textures::preferred(&machine_config::default_path()?)?.editor()?;
     match args.action {
         Action::Open(args) => open(root, args, editor.as_ref()),
         Action::Export(args) => export(root, args, editor.as_ref()),
+        Action::Generate(args) => generate(root, args, ctx),
+        Action::Draft(args) => draft(root, args, editor.as_ref()),
+        Action::View(args) => view(root, args, editor.as_ref()),
     }
 }
 
@@ -68,8 +122,7 @@ fn open(root: &Path, args: OpenArgs, editor: &dyn textures::Editor) -> Result<()
         check_name(vanilla, "vanilla texture")?;
     }
     let size = args.size.as_deref().map(parse_size).transpose()?;
-    let minecraft = SocleConfig::load(&SOCLE, root)?.init.minecraft;
-    let index = vanilla::ensure(&vanilla::machine_cache()?, &minecraft, &Http::new())?;
+    let (index, minecraft) = vanilla_index(root)?;
     let path = source(root, &args.texture);
     let shown = shown(root, &path);
     if path.is_file() {
@@ -91,9 +144,9 @@ fn open(root: &Path, args: OpenArgs, editor: &dyn textures::Editor) -> Result<()
             (Some(size), _) => size,
             (None, Some(first)) => {
                 let bytes = std::fs::read(first).context(format!("reading {}", first.display()))?;
-                kra::png_size(&bytes).unwrap_or((16, 16))
+                kra::png_size(&bytes).unwrap_or(DEFAULT_SIZE)
             }
-            (None, None) => (16, 16),
+            (None, None) => DEFAULT_SIZE,
         };
         editor.create(
             &NewSource {
@@ -145,6 +198,165 @@ fn export(root: &Path, args: ExportArgs, editor: &dyn textures::Editor) -> Resul
     Ok(())
 }
 
+fn generate(root: &Path, args: GenerateArgs, ctx: &Context) -> Result<()> {
+    check_name(&args.texture, "texture")?;
+    for vanilla in &args.references {
+        check_name(vanilla, "vanilla texture")?;
+    }
+    args.size.as_deref().map(parse_size).transpose()?;
+    if !ctx.prompt.is_interactive() {
+        return Err(Error::usage(
+            "`mod texture generate` opens a Claude conversation, which needs an interactive terminal",
+            "an agent draws the texture itself: follow the `mod-texture` skill (.claude/skills/mod-texture/SKILL.md)",
+        ));
+    }
+    // Krita is the only editor so far, so `--in` changes nothing yet.
+    claude::converse(root, &request(&args))
+}
+
+/// What the conversation starts with.
+fn request(args: &GenerateArgs) -> String {
+    let mut out = format!(
+        "Follow the `mod-texture` skill to draft the texture `{}` and rework it with me.",
+        args.texture
+    );
+    if let Some(size) = &args.size {
+        out.push_str(&format!(" Size: {size}."));
+    }
+    if !args.references.is_empty() {
+        let names = args.references.join("`, `");
+        out.push_str(&format!(" Vanilla textures to study: `{names}`."));
+    }
+    out.push_str(&format!(" My request: {}", args.request));
+    out
+}
+
+fn draft(root: &Path, args: DraftArgs, editor: &dyn textures::Editor) -> Result<()> {
+    check_name(&args.texture, "texture")?;
+    let size = args.size.as_deref().map(parse_size).transpose()?;
+    let draft = read_sprite(&args.file)?;
+    let file = args.file.display();
+    if let Some(found) = draft.semi_transparent() {
+        return Err(Error::usage(
+            format!("{file} has {found}"),
+            "make each pixel opaque or fully transparent",
+        ));
+    }
+    let path = source(root, &args.texture);
+    let shown = shown(root, &path);
+    let exists = path.is_file();
+    let expected = if exists {
+        if size.is_some() {
+            tracing::warn!("{shown} exists: --size applies to a new source only");
+        }
+        Sprite::from_png(&editor.image(&path)?, &shown)?.size()
+    } else {
+        size.unwrap_or(DEFAULT_SIZE)
+    };
+    if draft.size() != expected {
+        let ((w, h), (ew, eh)) = (draft.size(), expected);
+        return Err(if exists {
+            Error::usage(
+                format!("{file} is {w}x{h}, {shown} is {ew}x{eh}"),
+                "redraw the draft at the source's size",
+            )
+        } else {
+            Error::usage(
+                format!("{file} is {w}x{h}, the new source would be {ew}x{eh}"),
+                format!("redraw the draft, or pass `--size {w}x{h}` if that is the texture's size"),
+            )
+        });
+    }
+    let (index, _) = vanilla_index(root)?;
+    if !exists {
+        let (width, height) = expected;
+        let new = NewSource {
+            path: path.clone(),
+            width,
+            height,
+            layers: Vec::new(),
+            references: Vec::new(),
+        };
+        editor.create(&new, &index)?;
+    }
+    editor.draft(&path, &draft.to_png()?, &index)?;
+    println!(
+        "{shown} shows the draft on a new layer in {}: read it back with `mod texture view {}` before the next one",
+        editor.name(),
+        args.texture
+    );
+    Ok(())
+}
+
+/// Prints a sprite text whose comments say what the image is and where the
+/// enlarged one was written, so that the output is itself a draft.
+fn view(root: &Path, args: ViewArgs, editor: &dyn textures::Editor) -> Result<()> {
+    let texture = &args.texture;
+    check_name(texture, "texture")?;
+    let (sprite, name) = if let Some(file) = &args.file {
+        (read_sprite(file)?, format!("draft/{texture}"))
+    } else if args.vanilla {
+        let (index, minecraft) = vanilla_index(root)?;
+        let png = vanilla_png(&index, texture, &minecraft)?;
+        (read_sprite(&png)?, format!("vanilla/{texture}"))
+    } else {
+        let path = source(root, texture);
+        let shown = shown(root, &path);
+        if !path.is_file() {
+            return Err(Error::usage(
+                format!("{shown} does not exist"),
+                format!(
+                    "create it first with `mod texture draft {texture} <file>` or `mod texture open {texture}`; for a texture of Minecraft, add --vanilla"
+                ),
+            ));
+        }
+        (
+            Sprite::from_png(&editor.image(&path)?, &shown)?,
+            format!("mod/{texture}"),
+        )
+    };
+    let png = view_png(root, &name);
+    if let Some(dir) = png.parent() {
+        std::fs::create_dir_all(dir).context(format!("creating {}", dir.display()))?;
+    }
+    let block = texture.starts_with("block/");
+    std::fs::write(&png, sprite.enlarged(block).to_png()?)
+        .context(format!("writing {}", png.display()))?;
+
+    let (width, height) = sprite.size();
+    let colors = sprite.colors().len();
+    println!("# {name}, {width}x{height}, {colors} color(s)");
+    println!("# enlarged: {}", shown(root, &png));
+    if let Some(found) = sprite.semi_transparent() {
+        println!("# {found}: a draft refuses them");
+    }
+    match sprite.to_text() {
+        Some(text) => print!("{text}"),
+        None => println!("# too many colors for a sprite text: look at the enlarged image"),
+    }
+    Ok(())
+}
+
+fn read_sprite(file: &Path) -> Result<Sprite> {
+    let shown = file.display().to_string();
+    let bytes = std::fs::read(file).map_err(|e| {
+        Error::usage(
+            format!("cannot read {shown}"),
+            "give the path of a PNG or of a sprite text",
+        )
+        .with_source(e)
+    })?;
+    Sprite::read(&bytes, &shown)
+}
+
+/// The directory of the vanilla textures of the mod's Minecraft version, and
+/// that version.
+fn vanilla_index(root: &Path) -> Result<(PathBuf, String)> {
+    let minecraft = SocleConfig::load(&SOCLE, root)?.init.minecraft;
+    let index = vanilla::ensure(&vanilla::machine_cache()?, &minecraft, &Http::new())?;
+    Ok((index, minecraft))
+}
+
 /// The PNG of a vanilla texture, from the index of `minecraft`.
 fn vanilla_png(index: &Path, name: &str, minecraft: &str) -> Result<PathBuf> {
     let path = index.join(vanilla::TEXTURES).join(format!("{name}.png"));
@@ -186,6 +398,26 @@ mod tests {
         for bad in ["16", "0x16", "16x", "axb", "5000x16", "16X16"] {
             assert!(parse_size(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_conversation_starts_with_the_skill_and_the_request() {
+        let mut args = GenerateArgs {
+            texture: "block/ruby_ore".into(),
+            request: "a ruby ore, few big gems".into(),
+            size: None,
+            references: Vec::new(),
+            editor: None,
+        };
+        assert_eq!(
+            request(&args),
+            "Follow the `mod-texture` skill to draft the texture `block/ruby_ore` and rework it with me. My request: a ruby ore, few big gems"
+        );
+        args.size = Some("32x32".into());
+        args.references = vec!["block/stone".into(), "block/diamond_ore".into()];
+        assert!(request(&args).contains(
+            " Size: 32x32. Vanilla textures to study: `block/stone`, `block/diamond_ore`. My request: "
+        ));
     }
 
     #[test]

@@ -1,5 +1,6 @@
-//! Reference images written straight into a Krita document (`.kra`), placed
-//! to the right of the canvas and stacked downwards.
+//! What the CLI reads and writes straight in a Krita document (`.kra`): the
+//! visible image of its last save, and reference images, placed to the right
+//! of the canvas and stacked downwards.
 //!
 //! Krita's Python API has no call for reference images, and pasting one
 //! scales it to the canvas and lays it over it. A `.kra` is a zip whose
@@ -28,6 +29,8 @@ use crate::error::{Context as _, Error, Result};
 pub const GAP: u32 = 4;
 
 const MAINDOC: &str = "maindoc.xml";
+/// The visible image, which Krita writes on each save.
+const MERGED: &str = "mergedimage.png";
 const LAYER_OPEN: &str = r#"<layer nodetype="referenceimages">"#;
 /// How the reference layer is found, whatever other attributes Krita gives it.
 const LAYER_TYPE: &str = r#"nodetype="referenceimages""#;
@@ -135,6 +138,19 @@ pub fn add_references(kra: &Path, references: &[Vec<u8>]) -> Result<()> {
     fs::write(&tmp, bytes).context(format!("writing {}", kra.display()))?;
     fs::rename(&tmp, kra).context(format!("writing {}", kra.display()))?;
     Ok(())
+}
+
+/// The visible image of the document at `kra` when it was last saved, a PNG.
+pub fn merged_image(kra: &Path) -> Result<Vec<u8>> {
+    let reading = || format!("reading {MERGED} of {}", kra.display());
+    let file = fs::File::open(kra).context(reading())?;
+    let mut zip = ZipArchive::new(file).context(reading())?;
+    let mut png = Vec::new();
+    zip.by_name(MERGED)
+        .context(reading())?
+        .read_to_end(&mut png)
+        .context(reading())?;
+    Ok(png)
 }
 
 /// The value of `name` in the first tag opening with `tag`.
@@ -269,6 +285,27 @@ pub(crate) mod tests {
         let path = kra(dir.path(), DOC);
         let err = add_references(&path, &[b"nope".to_vec()]).unwrap_err();
         assert!(err.to_string().contains("not a PNG"), "{err}");
+    }
+
+    #[test]
+    fn the_merged_image_is_read_and_its_absence_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = kra(dir.path(), DOC);
+        let err = merged_image(&path).unwrap_err();
+        assert!(err.to_string().contains("mergedimage.png of"), "{err}");
+        let mut out = ZipWriter::new_append(
+            fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&path)
+                .unwrap(),
+        )
+        .unwrap();
+        out.start_file(MERGED, SimpleFileOptions::default())
+            .unwrap();
+        out.write_all(b"png").unwrap();
+        out.finish().unwrap();
+        assert_eq!(merged_image(&path).unwrap(), b"png");
     }
 
     #[test]

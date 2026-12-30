@@ -12,6 +12,7 @@
 
 pub mod kra;
 pub mod krita;
+pub mod sprite;
 pub mod vanilla;
 
 use std::path::{Path, PathBuf};
@@ -41,6 +42,12 @@ pub trait Editor {
     fn create(&self, source: &NewSource, index: &Path) -> Result<()>;
     /// Shows the existing source at `path`, ready to draw.
     fn open(&self, path: &Path, index: &Path) -> Result<()>;
+    /// Puts the PNG `draft` on a new layer of the source at `path`, above the
+    /// others, and hides the previous drafts. Opens the source if it is not.
+    fn draft(&self, path: &Path, draft: &[u8], index: &Path) -> Result<()>;
+    /// The visible image of the source at `path`, as a PNG: as the editor
+    /// holds it, saved or not, else as it was last saved.
+    fn image(&self, path: &Path) -> Result<Vec<u8>>;
     /// The source the editor shows, if it runs and shows a saved one.
     fn active(&self) -> Result<Option<PathBuf>>;
     /// Saves the source at `path` when the editor has it open, then writes

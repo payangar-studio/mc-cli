@@ -87,3 +87,86 @@ fn outside_a_mod_repository_the_command_is_refused() {
         .code(2)
         .stderr(predicate::str::contains("not inside a mod repository"));
 }
+
+#[test]
+fn generating_without_a_terminal_points_to_the_skill() {
+    let (tmp, root) = init_repo();
+    bin(tmp.path())
+        .current_dir(&root)
+        .args(["texture", "generate", "block/ruby_ore", "a ruby ore"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("needs an interactive terminal"))
+        .stderr(predicate::str::contains("mod-texture/SKILL.md"));
+    assert!(root.join(".claude/skills/mod-texture/SKILL.md").is_file());
+}
+
+#[test]
+fn a_draft_the_source_cannot_take_is_refused_with_its_place() {
+    let (tmp, root) = init_repo();
+    let row = "aaaaaaaaaaaaaaaa\n";
+    for (text, message) in [
+        (
+            format!("a = #c2304a80\n---\n{}", row.repeat(16)),
+            "256 semi-transparent pixel(s), the first at x=0, y=0",
+        ),
+        (
+            format!("a = #c2304a\n---\n{}aaa\n", row.repeat(15)),
+            "draft.txt, line 18: the row has 3 pixels",
+        ),
+        (
+            format!("a = #c2304a\n---\n{}", row.repeat(15)),
+            "draft.txt is 16x15, the new source would be 16x16",
+        ),
+    ] {
+        fs::write(root.join("draft.txt"), text).unwrap();
+        bin(tmp.path())
+            .current_dir(&root)
+            .args(["texture", "draft", "block/ruby_ore", "draft.txt"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains(message));
+    }
+    assert!(!root.join("art").exists());
+}
+
+#[test]
+fn a_draft_is_looked_at_before_it_goes_to_the_editor() {
+    let (tmp, root) = init_repo();
+    fs::write(root.join("draft.txt"), "r = #c2304a  ruby\n---\nr.\n.r\n").unwrap();
+    let output = bin(tmp.path())
+        .current_dir(&root)
+        .args(["texture", "view", "block/ruby_ore", "--file", "draft.txt"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "# enlarged: build/textures/view/draft/block/ruby_ore.png\na = #c2304a\n---\na.\n.a\n",
+        ))
+        .get_output()
+        .stdout
+        .clone();
+    let png = fs::read(root.join("build/textures/view/draft/block/ruby_ore.png")).unwrap();
+    assert!(png.starts_with(b"\x89PNG"));
+
+    // What it prints is itself a draft.
+    fs::write(root.join("again.txt"), output).unwrap();
+    bin(tmp.path())
+        .current_dir(&root)
+        .args(["texture", "view", "block/ruby_ore", "--file", "again.txt"])
+        .assert()
+        .success();
+}
+
+#[test]
+fn viewing_a_texture_without_source_names_the_ways_to_have_one() {
+    let (tmp, root) = init_repo();
+    bin(tmp.path())
+        .current_dir(&root)
+        .args(["texture", "view", "block/ruby_ore"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains(
+            "art/textures/block/ruby_ore.kra does not exist",
+        ))
+        .stderr(predicate::str::contains("--vanilla"));
+}

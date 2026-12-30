@@ -68,11 +68,21 @@ pub fn ensure(cache: &Path, version: &str, fetch: &dyn Fetch) -> Result<PathBuf>
         .tempdir_in(cache)
         .context(format!("creating a directory in {}", cache.display()))?;
     build(&sources, tmp.path())?;
-    if dir.exists() {
-        fs::remove_dir_all(&dir).context(format!("removing {}", dir.display()))?;
-    }
-    fs::rename(tmp.path(), &dir).context(format!("writing {}", dir.display()))?;
+    put(tmp.path(), &dir)?;
     Ok(dir)
+}
+
+/// Moves the index `built` to `dir`. Agents working side by side build the
+/// same one at the same time: the first to finish wins, and its index stays,
+/// as another process may already read it.
+fn put(built: &Path, dir: &Path) -> Result<()> {
+    if fs::rename(built, dir).is_ok() || dir.join(INDEX).is_file() {
+        return Ok(());
+    }
+    if dir.exists() {
+        fs::remove_dir_all(dir).context(format!("removing {}", dir.display()))?;
+    }
+    fs::rename(built, dir).context(format!("writing {}", dir.display()))
 }
 
 /// What an index is built from.
@@ -440,6 +450,24 @@ pub(crate) mod tests {
 
     fn entry<'a>(entries: &'a [Entry], path: &str) -> &'a Entry {
         entries.iter().find(|e| e.path == path).unwrap()
+    }
+
+    #[test]
+    fn an_index_built_meanwhile_stays_and_a_broken_one_is_replaced() {
+        let cache = tempfile::tempdir().unwrap();
+        let dir = cache.path().join("26.3");
+        let building = |content: &str| {
+            let built = cache.path().join("building");
+            fs::create_dir_all(&built).unwrap();
+            fs::write(built.join(INDEX), content).unwrap();
+            built
+        };
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("leftover"), b"").unwrap();
+        put(&building("first"), &dir).unwrap();
+        assert!(!dir.join("leftover").exists());
+        put(&building("second"), &dir).unwrap();
+        assert_eq!(fs::read_to_string(dir.join(INDEX)).unwrap(), "first");
     }
 
     #[test]

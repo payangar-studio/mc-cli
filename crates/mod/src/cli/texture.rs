@@ -159,6 +159,7 @@ fn open(root: &Path, args: OpenArgs, editor: &dyn textures::Editor) -> Result<()
                 height,
                 layers,
                 references,
+                background: false,
             },
             &index,
         )?;
@@ -227,7 +228,13 @@ fn hand_over(root: &Path, args: &GenerateArgs, ctx: &Context) -> Result<()> {
     let texture = &args.texture;
     let orca = Orca::find("--worker")?;
     if ctx.prompt.is_interactive() {
-        orca.launch(root, &request(args))?;
+        // The tab opens in the Orca workspace, which may hold several mods.
+        let prompt = format!(
+            "{} The mod is in {root}: run every command there; the skill is {root}/.claude/skills/mod-texture/SKILL.md.",
+            request(args),
+            root = root.display(),
+        );
+        println!("{}", orca.launch(root, &prompt)?);
         println!("Claude drafts {texture} in a new Orca tab: rework it with Claude there");
         return Ok(());
     }
@@ -345,6 +352,7 @@ fn draft(root: &Path, args: DraftArgs, editor: &dyn textures::Editor) -> Result<
             height,
             layers: Vec::new(),
             references: Vec::new(),
+            background: true,
         };
         editor.create(&new, &index)?;
     }

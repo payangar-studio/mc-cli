@@ -76,8 +76,9 @@ impl Orca {
     }
 
     /// Opens an agent on `prompt` in a new tab of the workspace holding `dir`,
-    /// for the person: nobody is told when it ends.
-    pub fn launch(&self, dir: &Path, prompt: &str) -> Result<()> {
+    /// for the person: nobody is told when it ends. Returns what Orca says of
+    /// the launch, warnings included.
+    pub fn launch(&self, dir: &Path, prompt: &str) -> Result<String> {
         let prompt = one_line(prompt);
         let args = [
             "agent",
@@ -89,7 +90,7 @@ impl Orca {
             "--prompt",
             &prompt,
         ];
-        self.run(dir, args).map(drop)
+        self.run(dir, args)
     }
 
     fn run(&self, dir: &Path, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<String> {
@@ -111,7 +112,14 @@ impl Orca {
                 "do what Orca says above; if it says nothing to do, do not start the agent again before checking that it has no tab",
             )
         } else {
-            needs_orca(self.option).with_source(said)
+            Error::usage(
+                format!("{} needs Orca, and Orca refused the command from here", self.option),
+                format!(
+                    "if Orca asks above to run something again, do only that; otherwise run the command from a terminal of Orca, or without {}",
+                    self.option
+                ),
+            )
+            .with_source(said)
         })
     }
 }

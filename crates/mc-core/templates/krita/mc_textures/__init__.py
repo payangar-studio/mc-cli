@@ -64,6 +64,14 @@ def _find(path):
     return None
 
 
+def _pixel_grid(doc):
+    grid = krita.GridConfig()
+    grid.setSpacing(QPoint(1, 1))
+    grid.setSubdivision(1)
+    grid.setVisible(True)
+    doc.setGridConfig(grid)
+
+
 def _ready_to_draw(doc):
     """Pixel brush at 1 px, a grid on every pixel, zoomed to fit, docker shown."""
     app = Krita.instance()
@@ -73,16 +81,31 @@ def _ready_to_draw(doc):
     if preset:
         view.setCurrentBrushPreset(preset)
     view.setBrushSize(1.0)
-    grid = krita.GridConfig()
-    grid.setSpacing(QPoint(1, 1))
-    grid.setSubdivision(1)
-    grid.setVisible(True)
-    doc.setGridConfig(grid)
+    _pixel_grid(doc)
     app.action("zoom_to_fit").trigger()
     for dock in window.dockers():
         if dock.objectName() == DOCKER_ID:
             dock.show()
             dock.raise_()
+
+
+def _shown():
+    """The view the person looks at, if it holds a document."""
+    view = Krita.instance().activeWindow().activeView()
+    return view if view and view.document() else None
+
+
+def _show_new(doc, background):
+    """Shows `doc`, which has no view yet, ready to draw. In the background,
+    the document the person looks at stays shown, with their brush."""
+    window = Krita.instance().activeWindow()
+    shown = _shown() if background else None
+    window.addView(doc)
+    if shown is None:
+        _ready_to_draw(doc)
+    else:
+        _pixel_grid(doc)
+        window.showView(shown)
 
 
 def _image_bytes(image):
@@ -114,7 +137,7 @@ def cmd_state():
     }
 
 
-def cmd_new(path, width, height, layers):
+def cmd_new(path, width, height, layers, background=False):
     """A new document at `path`: `layers` (PNG files, bottom first) under an
     empty `texture` layer, the active one, shown, then saved."""
     app = Krita.instance()
@@ -136,8 +159,7 @@ def cmd_new(path, width, height, layers):
         texture = doc.createNode("texture", "paintlayer")
         doc.rootNode().addChildNode(texture, None)
     doc.setActiveNode(texture)
-    app.activeWindow().addView(doc)
-    _ready_to_draw(doc)
+    _show_new(doc, background)
     # Saving before the view and Krita's jobs are done crashes Krita's
     # thumbnail thread.
     doc.waitForDone()
@@ -146,19 +168,19 @@ def cmd_new(path, width, height, layers):
     return {"document": path}
 
 
-def cmd_open(path):
+def cmd_open(path, background=False):
     doc = _find(path)
     app = Krita.instance()
     if doc is None:
         doc = app.openDocument(path)
         if doc is None:
             raise RuntimeError(f"Krita could not open {path}")
-        app.activeWindow().addView(doc)
-    else:
-        for view in app.activeWindow().views():
-            if view.document() and view.document().fileName() == doc.fileName():
-                app.activeWindow().showView(view)
-                break
+        _show_new(doc, background)
+        return {"document": path}
+    for view in app.activeWindow().views():
+        if view.document() and view.document().fileName() == doc.fileName():
+            app.activeWindow().showView(view)
+            break
     _ready_to_draw(doc)
     return {"document": path}
 

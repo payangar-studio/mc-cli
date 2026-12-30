@@ -34,20 +34,24 @@ pub fn converse(dir: &Path, prompt: &str) -> Result<()> {
 
 /// Claude Code's program in the directories of `path`.
 fn find(path: Option<OsString>) -> Result<PathBuf> {
+    on_path(path, PROGRAMS).ok_or_else(|| {
+        Error::usage(
+            "Claude Code is not installed: no `claude` on the PATH",
+            "install it (https://code.claude.com/docs/en/setup), then rerun the command",
+        )
+    })
+}
+
+/// The first program called one of `names` in the directories of `path`.
+pub(crate) fn on_path(path: Option<OsString>, names: &[&str]) -> Option<PathBuf> {
     path.iter()
         .flat_map(std::env::split_paths)
-        .flat_map(|dir| PROGRAMS.iter().map(move |name| dir.join(name)))
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|program| program.is_file())
-        .ok_or_else(|| {
-            Error::usage(
-                "Claude Code is not installed: no `claude` on the PATH",
-                "install it (https://code.claude.com/docs/en/setup), then rerun the command",
-            )
-        })
 }
 
 /// `text` on one line: a script takes no line break in an argument on Windows.
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

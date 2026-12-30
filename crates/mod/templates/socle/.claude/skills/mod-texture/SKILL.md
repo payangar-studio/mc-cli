@@ -26,6 +26,29 @@ everything around them, then export the result once they agree.
 - The person wants to draw it themselves: open it for them (step 4).
 - Neither is clear: ask. Past 32 pixels a side, say that your draft will be
   a rough start.
+- Drafting takes several rounds with the person. When the mod needs several
+  textures, or other work would wait for this one, hand it over in Orca
+  (below). Not when a task already hands you the texture: draft it.
+
+### Hand it to another agent
+
+```sh
+mod texture generate <texture> "<request>" --worker [--size <w>x<h>] [--reference <vanilla>]...
+```
+
+- It needs Orca and returns at once. Another agent drafts the texture in its
+  own tab, reworks it with the person there and exports it.
+- That agent knows nothing of this conversation: put in the request all the
+  person said, and what the texture is for.
+- One command per texture, about four at a time. Tell the person which tabs
+  wait for them, then go on with the rest. Leave those textures alone.
+- Orca wakes you a first time with "Worker stopped without reporting": the
+  draft is ready and that agent waits for the person. Tell the person so, and
+  leave that agent alone: no message, no retry, no stop.
+- It wakes you again when the texture is done; end your turn if nothing else
+  is left. Then check the PNG, and commit it with its source: the other agent
+  commits nothing. Pass on its Modrinth reminder (step 5).
+- Outside Orca, the option fails: draft the texture yourself (step 3).
 
 ## 3. Draft it
 

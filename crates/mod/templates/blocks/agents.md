@@ -24,6 +24,7 @@ This repository is a Minecraft mod managed with `mc-cli` (`mod` binary). Each Mi
 | Have a person play the mod to validate it, on a dev server they join as an operator; follow the `mod-human-validation` skill | `mod run --human [--profile <name>] [--no-op]` |
 | Send a command to that dev server, such as setting up a scene | `mod rcon <command>` |
 | Draft a texture on a new layer in the person's editor, then read it back with their changes; follow the `mod-texture` skill | `mod texture draft <texture> <file>`, `mod texture view <texture>` |
+| Hand a texture to another agent, in its own Orca tab, and go on with other work; follow the `mod-texture` skill | `mod texture generate <texture> "<request>" --worker` |
 | Have a person draw a texture, prepared in their editor; follow the `mod-texture` skill | `mod texture open <texture> [--base <vanilla>]... [--reference <vanilla>]...` |
 | Write a texture's PNG into the mod's assets | `mod texture export [<texture>]` |
 

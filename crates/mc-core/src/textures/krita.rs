@@ -309,6 +309,7 @@ impl Editor for Krita {
             "width": source.width,
             "height": source.height,
             "layers": source.layers,
+            "background": source.background,
         }))?;
         if source.references.is_empty() {
             return Ok(());
@@ -338,11 +339,9 @@ impl Editor for Krita {
     fn draft(&self, path: &Path, draft: &[u8], index: &Path) -> Result<()> {
         self.install(index)?;
         self.running()?;
-        // Opening shows the source: one that is open already stays where it
-        // is, so that the person keeps drawing in the one they look at.
         if self.has_open(path)? != Some(true) {
             self.request(json!({"cmd": "reload"}))?;
-            self.request(json!({"cmd": "open", "path": path}))?;
+            self.request(json!({"cmd": "open", "path": path, "background": true}))?;
         }
         let dir = tempfile::tempdir().context("creating a temporary directory")?;
         let png = dir.path().join("draft.png");

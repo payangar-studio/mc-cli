@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
 use mc_core::fetch::Http;
+use mc_core::orca::Orca;
 use mc_core::textures::sprite::Sprite;
 use mc_core::textures::{self, EditorKind, NewSource, kra, vanilla};
 use mc_core::{claude, machine_config};
@@ -18,7 +19,7 @@ use crate::error::{Context as _, Error, Result};
 use crate::model::mod_toml::ModToml;
 use crate::model::socle::SocleConfig;
 use crate::socle::SOCLE;
-use crate::textures::{check_name, png, shown, source, texture_of, view as view_png};
+use crate::textures::{check_name, png, shown, source, texture_of, view as view_png, worker_spec};
 
 /// The size of a new source, that of a vanilla block or item.
 const DEFAULT_SIZE: (u32, u32) = (16, 16);
@@ -35,7 +36,7 @@ pub enum Action {
     Open(OpenArgs),
     /// Write a texture's PNG into the mod's assets from its source
     Export(ExportArgs),
-    /// Open a Claude conversation in this terminal that drafts a texture and reworks it with the person
+    /// Open a Claude conversation that drafts a texture and reworks it with the person, in this terminal or, with --worker, in an Orca tab
     Generate(GenerateArgs),
     /// Put a draft on a new layer of a texture's source in the person's editor, and hide the previous drafts; a missing source is created
     Draft(DraftArgs),
@@ -79,6 +80,9 @@ pub struct GenerateArgs {
     /// The editor to draw in; by default the machine configuration's
     #[arg(long = "in", value_name = "EDITOR", value_parser = EditorKind::ALL.map(EditorKind::key))]
     pub editor: Option<String>,
+    /// Hand the texture to a Claude agent in a new Orca tab and return at once; an agent running this is woken once the texture is exported
+    #[arg(long)]
+    pub worker: bool,
 }
 
 #[derive(Debug, clap::Args)]
@@ -155,6 +159,7 @@ fn open(root: &Path, args: OpenArgs, editor: &dyn textures::Editor) -> Result<()
                 height,
                 layers,
                 references,
+                background: false,
             },
             &index,
         )?;
@@ -204,14 +209,85 @@ fn generate(root: &Path, args: GenerateArgs, ctx: &Context) -> Result<()> {
         check_name(vanilla, "vanilla texture")?;
     }
     args.size.as_deref().map(parse_size).transpose()?;
+    // Krita is the only editor so far, so `--in` changes nothing yet.
+    if args.worker {
+        return hand_over(root, &args, ctx);
+    }
     if !ctx.prompt.is_interactive() {
         return Err(Error::usage(
             "`mod texture generate` opens a Claude conversation, which needs an interactive terminal",
-            "an agent draws the texture itself: follow the `mod-texture` skill (.claude/skills/mod-texture/SKILL.md)",
+            "an agent draws the texture itself: follow the `mod-texture` skill (.claude/skills/mod-texture/SKILL.md), or pass --worker to hand it to another agent in Orca",
         ));
     }
-    // Krita is the only editor so far, so `--in` changes nothing yet.
     claude::converse(root, &request(&args))
+}
+
+/// Gives the texture to an agent in an Orca tab. An agent supervises it and
+/// learns when it is done; for a person, it is a conversation like any other.
+fn hand_over(root: &Path, args: &GenerateArgs, ctx: &Context) -> Result<()> {
+    let texture = &args.texture;
+    let orca = Orca::find("--worker")?;
+    if ctx.prompt.is_interactive() {
+        // The tab opens in the Orca workspace, which may hold several mods.
+        let prompt = format!(
+            "{} The mod is in {root}: run every command there; the skill is {root}/.claude/skills/mod-texture/SKILL.md.",
+            request(args),
+            root = root.display(),
+        );
+        println!("{}", orca.launch(root, &prompt)?);
+        println!("Claude drafts {texture} in a new Orca tab: rework it with Claude there");
+        return Ok(());
+    }
+    let mod_toml = ModToml::load(root)?;
+    let target = png(root, &mod_toml.id, &mod_toml.loaders, texture);
+    let spec = worker_spec(root, texture);
+    if let Some(dir) = spec.parent() {
+        std::fs::create_dir_all(dir).context(format!("creating {}", dir.display()))?;
+    }
+    std::fs::write(&spec, task(root, args, &target))
+        .context(format!("writing {}", spec.display()))?;
+    let receipt = orca.start_worker(root, &format!("Texture {texture}"), &spec)?;
+    println!("{receipt}");
+    println!(
+        "an agent drafts {texture} in its own Orca tab and reworks it with the person: go on with other work, leave this texture to it"
+    );
+    Ok(())
+}
+
+/// The task of an agent another one started. Orca's own instructions tell it
+/// that nobody sees its tab, and to report as soon as it only waits: the
+/// task says otherwise.
+fn task(root: &Path, args: &GenerateArgs, target: &Path) -> String {
+    let texture = &args.texture;
+    let source = shown(root, &source(root, texture));
+    let target = shown(root, target);
+    let mut out = format!(
+        "Draft the texture `{texture}` of the Minecraft mod in {root}, rework it with the person, then export it. \
+         Run every command from that directory, and follow the `mod-texture` skill \
+         ({root}/.claude/skills/mod-texture/SKILL.md).\n\n\
+         The request: {request}\n",
+        root = root.display(),
+        request = args.request,
+    );
+    if let Some(size) = &args.size {
+        out.push_str(&format!("Size: {size}.\n"));
+    }
+    if !args.references.is_empty() {
+        let names = args.references.join("`, `");
+        out.push_str(&format!("Vanilla textures to study: `{names}`.\n"));
+    }
+    out.push_str(&format!(
+        "\n\
+         The person works with you in this tab: they read what you write here and answer here.\n\
+         \n\
+         1. Put your draft in their editor with `mod texture draft {texture} <file>`, tell them it is there, and end your turn to wait for their answer. This task asks you to wait: do not report, and do not ask your coordinator, whatever time the person takes.\n\
+         2. Make the corrections they ask for, and wait again after each one.\n\
+         3. Once they say the texture is good, and only then, run `mod texture export {texture}`.\n\
+         4. Report `worker_done`, naming the texture `{texture}` and its PNG `{target}`, and saying that you drafted it. If they give the texture up, report that instead, without exporting.\n\
+         \n\
+         Other agents work in the same checkout. Write only `{source}`, `{target}` and your drafts in `build/textures/`, and commit nothing: your coordinator does.\n"
+    ));
+    out
 }
 
 /// What the conversation starts with.
@@ -276,6 +352,7 @@ fn draft(root: &Path, args: DraftArgs, editor: &dyn textures::Editor) -> Result<
             height,
             layers: Vec::new(),
             references: Vec::new(),
+            background: true,
         };
         editor.create(&new, &index)?;
     }
@@ -408,6 +485,7 @@ mod tests {
             size: None,
             references: Vec::new(),
             editor: None,
+            worker: false,
         };
         assert_eq!(
             request(&args),

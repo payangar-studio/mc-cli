@@ -575,9 +575,20 @@ fn patched(java: &Path, jar: &Path) -> Step<PathBuf> {
             run::last_lines(&String::from_utf8_lossy(&output.stderr))
         ));
     }
-    // Two runs at once write the same content.
-    fs::rename(&partial, &copy).map_err(io_err("writing", &copy))?;
-    Ok(copy)
+    // On disk before it takes its name: a copy cut short would be reused.
+    fs::File::options()
+        .write(true)
+        .open(&partial)
+        .and_then(|f| f.sync_all())
+        .map_err(io_err("writing", &partial))?;
+    match fs::rename(&partial, &copy) {
+        // Another run wrote the same copy first, and Windows does not replace
+        // a jar in use.
+        Err(_) if copy.is_file() => Ok(copy),
+        renamed => renamed
+            .map(|()| copy.clone())
+            .map_err(io_err("writing", &copy)),
+    }
 }
 
 /// The home of the Java at `java`, from its `java.home` property.

@@ -81,12 +81,18 @@ cd <dir> && git add -A && git commit -m "Create the mod"
 ## 4. Port to each other version
 
 For each other version, from newest to oldest: `mod port` creates the branch
-of that version from the newest one and writes the versions the socle pins for
-it. It refuses uncommitted changes, which is why each branch is committed
-before the next port.
+of that version from the newest one, with the versions the socle pins for it
+and the shared library written for it. It refuses uncommitted changes, which is
+why each branch is committed before the next port.
+
+`mod port` leaves the mod's own files alone. With Fabric, the example client
+gametest and its reference render depend on the version: take them from a mod
+created on that version with the same values, in a temporary folder `<tmp>`.
 
 ```sh
 cd <dir> && git switch <newest> && mod port <version>
+mod init <tmp>/<version> --id <id> --name "<name>" --package <package> --side <side> --loaders <loaders> --license <license> --mc-version <version>
+cp -r <tmp>/<version>/fabric/src/gametest <dir>/fabric/src/
 cd <dir> && ./gradlew build
 cd <dir> && git add -A && git commit -m "Port to Minecraft <version>"
 ```

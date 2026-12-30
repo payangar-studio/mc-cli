@@ -6,9 +6,10 @@ description: How to port this mod to another Minecraft version, after `mod port 
 # Porting the mod to another Minecraft version
 
 `mod port <version>` does the deterministic part: it creates the branch named
-after the version from the current one, and writes the versions the socle pins
-for it (Minecraft, loaders, Fabric API, Gradle plugins) in `.mod/socle.toml`.
-It edits no code and commits nothing. This skill covers the rest.
+after the version from the current one, writes the versions the socle pins for
+it (Minecraft, loaders, Fabric API, Gradle plugins) in `.mod/socle.toml`, and
+lays down the shared library (the `vendor` packages) written for it. It edits
+none of the mod's own files and commits nothing. This skill covers the rest.
 
 ## 1. Start the port
 
@@ -16,6 +17,8 @@ It edits no code and commits nothing. This skill covers the rest.
 - The socle must be the one of the installed `mc-cli`: `mod port` refuses an
   older one, since the versions it writes go with the build of its own socle.
   Run `mod update`, commit, then port.
+- `mod port` refuses a socle file edited by hand, `vendor` packages included:
+  move the edit into the mod's own code, then follow what the message says.
 - Run `git fetch` first: `mod port` refuses a branch of that version that
   exists locally or on a remote, and only sees the remote branches fetched.
 - Run `mod port <version>`. A version it does not know means `mc-cli` has no
@@ -27,7 +30,9 @@ It edits no code and commits nothing. This skill covers the rest.
 1. Run `./gradlew build` and read every error before changing anything.
 2. Fix the mod's own code only: `common/`, `fabric/`, `neoforge/`, outside the
    `vendor` packages. Look up each renamed or removed class or method in the
-   new version's game and loader sources, never from memory.
+   new version's game and loader sources, never from memory. For the example
+   tests, compare with those of a mod created on that version: `mod init` in a
+   temporary folder, outside the repository.
 3. Keep each fix to what the new version requires: no refactoring, no
    behaviour change. When the new version forces a behaviour change, say so to
    the user before making it.
@@ -55,7 +60,7 @@ exception, below.
 Renders depend on the game version, and references come from CI only, never
 from a local GPU. Only the Fabric client gametests take screenshots.
 
-1. Commit the port (`.mod/socle.toml` and the fixes together) and push the
+1. Commit the port (the socle's files and the fixes together) and push the
    branch.
 2. Wait for the `Tests` workflow. Its `client` job uploads the renders as the
    `screenshots` artifact, even when the screenshot tests fail.

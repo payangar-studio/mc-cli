@@ -30,7 +30,7 @@ The gametests of each loader belong to a test mod, `<id>_gametest`, loaded only 
 
 ## Screenshot references
 
-References live in `fabric/src/gametest/resources/templates/`. They are renders of CI (Mesa's software renderer, OpenGL pinned in `options.txt`), never of a local GPU. To add or update one:
+References live in `fabric/src/gametest/resources/templates/`. They are renders of CI (Mesa's software renderer, OpenGL pinned in `options.txt`), never of a local GPU. They depend on the Minecraft version: `mod init` writes the one of its version, and a port to another version regenerates them. To add or update one:
 
 1. Push; the `client` job uploads the renders as the `screenshots` artifact.
 2. `gh run download <run id> -n screenshots -D <dir>`

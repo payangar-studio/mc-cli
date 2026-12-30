@@ -222,7 +222,7 @@ pub fn files(module: &ModToml, minecraft: &str) -> Vec<File> {
         // The reference render of the example client gametest, taken in CI.
         out.push(File {
             path: "fabric/src/gametest/resources/templates/example_world.png".into(),
-            contents: versioned["example_world.png"].contents().to_vec(),
+            contents: include_bytes!("../../templates/skeleton/example_world.png").to_vec(),
         });
     }
     out

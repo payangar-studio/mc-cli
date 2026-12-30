@@ -86,8 +86,8 @@ and the shared library written for it. It refuses uncommitted changes, which is
 why each branch is committed before the next port.
 
 `mod port` leaves the mod's own files alone. With Fabric, the example client
-gametest and its reference render depend on the version: take them from a mod
-created on that version with the same values, in a temporary folder `<tmp>`.
+gametest depends on the version: take it from a mod created on that version with
+the same values, in a temporary folder `<tmp>`.
 
 ```sh
 cd <dir> && git switch <newest> && mod port <version>

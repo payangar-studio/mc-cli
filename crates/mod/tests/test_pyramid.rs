@@ -334,7 +334,8 @@ fn a_client_gametest_run_without_tests_fails() {
     }
 }
 
-/// A render that differs from the reference fails the screenshot test, and a
+/// A render that differs from the reference (the sky alone, for a comparison
+/// that tolerates small differences) fails the screenshot test, and a
 /// missing reference is an error, never a new reference.
 #[test]
 #[ignore = "downloads Gradle, Fabric and Minecraft, starts the game"]
@@ -347,7 +348,7 @@ fn a_changed_render_fails_the_screenshot_test() {
         &test,
         ".waitForChunksRender();",
         ".waitForChunksRender();\n            \
-         context.runOnClient(client -> client.options.fov().set(30));",
+         context.runOnClient(client -> client.player.setXRot(-90));",
     );
     gradle_fails(
         &root,

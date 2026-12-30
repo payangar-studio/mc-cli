@@ -529,7 +529,13 @@ fn the_fabric_client_of_a_server_only_mod_does_without_mod_menu() {
 #[test]
 #[ignore = "downloads Gradle, Fabric, Minecraft and Mod Menu; needs Xvfb"]
 fn a_mod_menu_asked_with_with_replaces_the_pinned_one() {
-    let asked = "21.0.0";
+    let asked = match minecraft::tested().minecraft {
+        "26.4.1" => "22.0.0-rc.2",
+        "26.3" => "21.0.0",
+        "26.2" => "20.0.0",
+        "26.1.2" => "18.0.0",
+        other => panic!("no Mod Menu named for Minecraft {other}: add one here"),
+    };
     let (mods, pinned) = client_mods("both-required", &["--with", &format!("modmenu@{asked}")]);
     assert_ne!(
         pinned, asked,

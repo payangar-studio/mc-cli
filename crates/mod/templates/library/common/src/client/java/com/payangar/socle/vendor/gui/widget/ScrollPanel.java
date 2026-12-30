@@ -2,6 +2,7 @@ package com.payangar.socle.vendor.gui.widget;
 
 import com.payangar.socle.vendor.gui.Draw;
 import com.payangar.socle.vendor.gui.Theme;
+import com.payangar.socle.vendor.gui.game.Game;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.events.GuiEventListener;
@@ -12,8 +13,7 @@ import net.minecraft.util.Util;
 /**
  * A column of widgets taller than its bounds, scrolled by the wheel or by dragging its bar. The
  * scroll eases towards its target, so the wheel moves smoothly. Children are stacked from the top
- * with a gap, as wide as the panel minus the bar; a child that is not {@code visible} takes no
- * room.
+ * with a gap, as wide as the panel minus the bar; a child that is not visible takes no room.
  */
 public class ScrollPanel extends Container {
     private static final int BAR = 4;
@@ -41,7 +41,7 @@ public class ScrollPanel extends Container {
     public int contentHeight() {
         int height = 0;
         for (AbstractWidget child : children()) {
-            if (child.visible) {
+            if (Game.isVisible(child)) {
                 height += child.getHeight() + GAP;
             }
         }
@@ -67,7 +67,7 @@ public class ScrollPanel extends Container {
     protected void layout() {
         int y = getY() - (int) Math.round(scroll);
         for (AbstractWidget child : children()) {
-            if (!child.visible) {
+            if (!Game.isVisible(child)) {
                 continue;
             }
             child.setPosition(getX(), y);
@@ -83,8 +83,8 @@ public class ScrollPanel extends Container {
         ease();
         g.enableScissor(getX(), getY(), getRight(), getBottom());
         for (AbstractWidget child : children()) {
-            if (child.visible && child.getBottom() >= getY() && child.getY() <= getBottom()) {
-                child.extractRenderState(g, mouseX, mouseY, partialTick);
+            if (Game.isVisible(child) && child.getBottom() >= getY() && child.getY() <= getBottom()) {
+                Game.draw(child, g, mouseX, mouseY, partialTick);
             }
         }
         g.disableScissor();

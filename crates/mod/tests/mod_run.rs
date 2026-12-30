@@ -18,6 +18,20 @@ use assert_cmd::Command;
 use assert_cmd::cargo::cargo_bin;
 use yaml_rust2::{Yaml, YamlLoader};
 
+mod minecraft;
+
+/// The Modrinth versions of Lithium and of Sodium the test profiles load, for
+/// the Minecraft version under test.
+fn profile_mods() -> (&'static str, &'static str) {
+    match minecraft::tested().minecraft {
+        "26.4.1" => ("mc26.4-0.27.1-fabric", "mc26.4-0.9.4-fabric"),
+        "26.3" => ("mc26.3-0.26.6-fabric", "mc26.3-0.9.4-fabric"),
+        "26.2" => ("mc26.2-0.25.3-fabric", "mc26.2-0.9.4-fabric"),
+        "26.1.2" => ("mc26.1.2-0.24.7-fabric", "mc26.1.2-0.9.4-fabric"),
+        other => panic!("no Lithium and Sodium named for Minecraft {other}: add them here"),
+    }
+}
+
 /// The first build downloads Minecraft and compiles the build logic.
 const TIMEOUT: Duration = Duration::from_secs(20 * 60);
 
@@ -53,10 +67,10 @@ fn init(side: &str, profiles: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
             "--id=swift_blades",
             "--package=com.payangar.swiftblades",
             "--license=MIT",
-            "--mc-version=26.3",
             "--name=Swift Blades",
             "--loaders=fabric",
             &format!("--side={side}"),
+            &format!("--mc-version={}", minecraft::tested().minecraft),
         ])
         .assert()
         .success();
@@ -93,14 +107,12 @@ fn java_in(dir: &Path) -> Vec<String> {
 #[test]
 #[ignore = "downloads Gradle, Fabric, Minecraft and Lithium; needs Xvfb"]
 fn the_client_joins_the_dev_server() {
-    let (tmp, root) = init(
-        "both-required",
-        &[(
-            "multi",
-            "mods = [\"lithium@mc26.3-0.26.3-fabric\"]\n\n[options]\nrenderDistance = 4\n\
-         preferredGraphicsBackend = '\"opengl\"'\n",
-        )],
+    let (lithium, _) = profile_mods();
+    let multi = format!(
+        "mods = [\"lithium@{lithium}\"]\n\n[options]\nrenderDistance = 4\n\
+         preferredGraphicsBackend = '\"opengl\"'\n"
     );
+    let (tmp, root) = init("both-required", &[("multi", &multi)]);
 
     let output = tmp.path().join("mod-run.log");
     let out = fs::File::create(&output).unwrap();
@@ -316,16 +328,10 @@ fn copy_dir(from: &Path, to: &Path) {
 #[test]
 #[ignore = "downloads Gradle, Fabric, Minecraft and Sodium; needs Xvfb"]
 fn a_ci_profile_runs_the_fabric_gametests_with_its_mods() {
-    let (tmp, root) = init(
-        "both-required",
-        &[
-            (
-                "sodium",
-                "ci = true\nmods = [\"sodium@mc26.3-0.9.2-fabric\"]\n",
-            ),
-            ("local", "mods = [\"lithium@mc26.3-0.26.3-fabric\"]\n"),
-        ],
-    );
+    let (lithium, sodium) = profile_mods();
+    let ci = format!("ci = true\nmods = [\"sodium@{sodium}\"]\n");
+    let local = format!("mods = [\"lithium@{lithium}\"]\n");
+    let (tmp, root) = init("both-required", &[("sodium", &ci), ("local", &local)]);
     let text = fs::read_to_string(root.join(".github/workflows/mod-tests.yml")).unwrap();
     let workflow = &YamlLoader::load_from_str(&text).unwrap()[0];
     let jobs = &workflow["jobs"];

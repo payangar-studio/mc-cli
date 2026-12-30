@@ -18,15 +18,20 @@
 //!   It is written to `.mod/vendor/lang/`, and the build merges it into the
 //!   mod's language file under `<modid>.vendor.`
 //!   (`build-logic/src/main/kotlin/VendorLang.kt`);
-//! - a file at the root of `templates/library/` is not copied.
+//! - a file at the root of `templates/library/` is not copied;
+//! - a file that differs between Minecraft versions sits in
+//!   `templates/versions/<minecraft>/library/` instead, at the same path
+//!   ([`by_version`]).
 
 use std::borrow::Cow;
 
 use include_dir::{Dir, include_dir};
 use mc_core::socle::Template;
 
+use super::by_version::{self, all, slashed};
 use crate::error::{Error, Result};
 use crate::model::mod_toml::{Loader, ModToml, check_package};
+use crate::versions;
 
 static LIBRARY: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/templates/library");
 
@@ -36,9 +41,19 @@ pub const TEMPLATE_PACKAGE: &str = "com.payangar.socle.vendor";
 /// Where the library's language files go in a mod, read by the build.
 pub const LANG_DIR: &str = ".mod/vendor/lang";
 
-/// Every file of the library, as laid out in the mod `module`.
-pub fn files(module: &ModToml) -> Result<Vec<Template>> {
+/// Every file of the library, as laid out in the mod `module` on Minecraft
+/// `minecraft`.
+pub fn files(module: &ModToml, minecraft: &str) -> Result<Vec<Template>> {
     check_package(&module.package)?;
+    if versions::key(minecraft).is_none() {
+        return Err(Error::usage(
+            format!("`{minecraft}` is not a Minecraft version"),
+            format!(
+                "set `minecraft` in .mod/socle.toml to one of: {}",
+                versions::supported()
+            ),
+        ));
+    }
     let vendor = format!("{}.vendor", module.package);
     let shared = match module.loaders.as_slice() {
         [] => {
@@ -51,12 +66,11 @@ pub fn files(module: &ModToml) -> Result<Vec<Template>> {
         _ => "common",
     };
     let mut out = Vec::new();
-    for file in all(&LIBRARY) {
-        let parts: Vec<String> = file
-            .path()
-            .components()
-            .map(|c| c.as_os_str().to_string_lossy().into_owned())
-            .collect();
+    let common = all(&LIBRARY)
+        .into_iter()
+        .map(|file| (slashed(file.path()), file));
+    for (path, file) in common.chain(by_version::files("library", minecraft)) {
+        let parts: Vec<String> = path.split('/').map(str::to_owned).collect();
         let (first, rest) = parts.split_first().expect("a file has a path");
         if rest.is_empty() {
             // A file at the root (a README) documents the templates.
@@ -109,14 +123,6 @@ fn in_subproject(subproject: &str, rest: &[String], vendor: &str) -> String {
     path.join("/")
 }
 
-fn all(dir: &'static Dir<'static>) -> Vec<&'static include_dir::File<'static>> {
-    let mut files: Vec<_> = dir.files().collect();
-    for sub in dir.dirs() {
-        files.extend(all(sub));
-    }
-    files
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,7 +143,11 @@ mod tests {
     }
 
     fn paths(loaders: &[Loader]) -> Vec<String> {
-        files(&module(loaders))
+        paths_on(loaders, versions::SUPPORTED[0].minecraft)
+    }
+
+    fn paths_on(loaders: &[Loader], minecraft: &str) -> Vec<String> {
+        files(&module(loaders), minecraft)
             .unwrap()
             .into_iter()
             .map(|t| t.path)
@@ -185,16 +195,19 @@ mod tests {
 
     #[test]
     fn the_template_package_is_rewritten_in_every_file() {
-        for file in files(&module(&[Loader::Fabric, Loader::Neoforge])).unwrap() {
-            let text = std::str::from_utf8(&file.contents).unwrap();
-            assert!(!text.contains(TEMPLATE_PACKAGE), "{}", file.path);
-            assert!(!file.path.contains("com/payangar/socle"), "{}", file.path);
-            if file.path.ends_with(".java") {
-                assert!(
-                    text.contains("com.payangar.swiftblades.vendor"),
-                    "{}",
-                    file.path
-                );
+        for pinned in versions::SUPPORTED {
+            let module = module(&[Loader::Fabric, Loader::Neoforge]);
+            for file in files(&module, pinned.minecraft).unwrap() {
+                let text = std::str::from_utf8(&file.contents).unwrap();
+                assert!(!text.contains(TEMPLATE_PACKAGE), "{}", file.path);
+                assert!(!file.path.contains("com/payangar/socle"), "{}", file.path);
+                if file.path.ends_with(".java") {
+                    assert!(
+                        text.contains("com.payangar.swiftblades.vendor"),
+                        "{}",
+                        file.path
+                    );
+                }
             }
         }
     }
@@ -243,15 +256,44 @@ mod tests {
         }
     }
 
+    /// Both the common files and those of the mod's Minecraft version.
+    #[test]
+    fn a_version_brings_its_own_files() {
+        let game = format!("common/src/client/java/{PKG}/vendor/gui/game/Game.java");
+        let text = |minecraft: &str| {
+            let module = module(&[Loader::Fabric, Loader::Neoforge]);
+            let files = files(&module, minecraft).unwrap();
+            let file = files.iter().find(|t| t.path == game);
+            let file = file.unwrap_or_else(|| panic!("no {game} on {minecraft}"));
+            String::from_utf8(file.contents.to_vec()).unwrap()
+        };
+        let texts: Vec<_> = versions::SUPPORTED
+            .iter()
+            .map(|p| text(p.minecraft))
+            .collect();
+        assert!(texts.windows(2).any(|w| w[0] != w[1]), "one Game for all");
+        for pinned in versions::SUPPORTED {
+            let on = |loaders: &[Loader]| paths_on(loaders, pinned.minecraft);
+            assert_eq!(on(&[Loader::Fabric]).len(), paths(&[Loader::Fabric]).len());
+        }
+    }
+
+    #[test]
+    fn a_minecraft_version_that_is_none_is_refused() {
+        let err = files(&module(&[Loader::Fabric]), "latest").unwrap_err();
+        assert!(err.to_string().contains("`latest`"), "{err}");
+        assert!(err.hint().contains(".mod/socle.toml"), "{}", err.hint());
+    }
+
     #[test]
     fn a_mod_without_loaders_is_refused() {
-        assert!(files(&module(&[])).is_err());
+        assert!(files(&module(&[]), versions::SUPPORTED[0].minecraft).is_err());
     }
 
     #[test]
     fn a_package_that_escapes_the_repository_is_refused() {
         let mut module = module(&[Loader::Fabric]);
         module.package = "com.x/../../etc".into();
-        assert!(files(&module).is_err());
+        assert!(files(&module, versions::SUPPORTED[0].minecraft).is_err());
     }
 }

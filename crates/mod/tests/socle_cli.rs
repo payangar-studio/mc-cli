@@ -10,6 +10,7 @@ use mc_mod::model::mod_toml::{Loader, ModToml, Side};
 use mc_mod::model::socle::{LockedFile, LockedKind, SocleConfig, SocleLock};
 use mc_mod::model::{sha256_bytes, sha256_file};
 use mc_mod::socle::{SOCLE, library};
+use mc_mod::versions;
 use predicates::prelude::*;
 
 const INIT_ARGS: &[&str] = &[
@@ -92,7 +93,7 @@ fn init_creates_a_complete_repository() {
         lock.files.len(),
         SOCLE.socle_files().len()
             + SOCLE.socle_blocks().len()
-            + library::files(&module).unwrap().len()
+            + library::files(&module, "26.3").unwrap().len()
     );
     assert!(SOCLE.edited_by_hand(&root, &lock).unwrap().is_empty());
     // The mod's own files are not the socle's.
@@ -113,6 +114,36 @@ fn init_creates_a_complete_repository() {
             .permissions()
             .mode();
         assert_eq!(mode & 0o111, 0o111, "gradlew is not executable");
+    }
+}
+
+/// Each supported version gets its own versions, library and skeleton.
+#[test]
+fn init_lays_down_a_mod_for_each_supported_version() {
+    for pinned in versions::SUPPORTED {
+        let tmp = tempfile::tempdir().unwrap();
+        let args = INIT_ARGS.iter().filter(|a| !a.starts_with("--mc-version"));
+        bin(tmp.path())
+            .arg("init")
+            .args(args)
+            .arg(format!("--mc-version={}", pinned.minecraft))
+            .assert()
+            .success();
+        let root = tmp.path();
+        let config = SocleConfig::load(&SOCLE, root).unwrap();
+        assert_eq!(config.init, pinned.versions());
+        let module = ModToml::load(root).unwrap();
+        for file in library::files(&module, pinned.minecraft).unwrap() {
+            assert_eq!(
+                fs::read(root.join(&file.path)).unwrap(),
+                *file.contents,
+                "{} on {}",
+                file.path,
+                pinned.minecraft
+            );
+        }
+        let lock = SocleLock::load(&SOCLE, root).unwrap();
+        assert!(SOCLE.edited_by_hand(root, &lock).unwrap().is_empty());
     }
 }
 
@@ -370,9 +401,51 @@ fn update_refuses_a_hand_edited_file_and_force_restores_it() {
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     let config = SocleConfig::load(&SOCLE, &root).unwrap();
     assert_eq!(config.version, SOCLE.cli_version().to_string());
+    assert_eq!(config.init.minecraft, "26.3", "update keeps the version");
+}
+
+/// The build and the library an update lays down are tested with the versions
+/// of its own release: a branch takes them, and keeps its Minecraft version.
+#[test]
+fn update_raises_the_versions_and_says_which() {
+    let (_tmp, root) = init_repo();
+    let mut config = SocleConfig::load(&SOCLE, &root).unwrap();
+    let pinned = config.init.clone();
+    config.version = "0.0.1".into();
+    config.init.loom = "1.19.4".into();
+    config.init.neoforge = "26.3.0.113".into();
+    config.save(&SOCLE, &root).unwrap();
+
+    bin(&root)
+        .arg("update")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(format!(
+            "Changed these versions in .mod/socle.toml:\n  loom: 1.19.4 -> {}\n  neoforge: 26.3.0.113 -> {}\n",
+            pinned.loom, pinned.neoforge
+        )));
+    assert_eq!(SocleConfig::load(&SOCLE, &root).unwrap().init, pinned);
+}
+
+/// A branch whose Minecraft version left the table keeps the files it has.
+#[test]
+fn update_refuses_a_minecraft_version_it_does_not_support() {
+    let (_tmp, root) = init_repo();
+    let mut config = SocleConfig::load(&SOCLE, &root).unwrap();
+    config.version = "0.0.1".into();
+    config.init.minecraft = "26.0".into();
+    config.save(&SOCLE, &root).unwrap();
+    let settings = fs::read_to_string(root.join(".mod/socle.toml")).unwrap();
+
+    bin(&root)
+        .arg("update")
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("on Minecraft 26.0"))
+        .stderr(predicate::str::contains(versions::supported()));
     assert_eq!(
-        config.init.minecraft, "26.3",
-        "update keeps the pinned versions"
+        fs::read_to_string(root.join(".mod/socle.toml")).unwrap(),
+        settings
     );
 }
 

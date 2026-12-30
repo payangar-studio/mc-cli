@@ -271,7 +271,8 @@ fn the_design_home_has_the_mods_to_keep_working() {
 #[test]
 fn no_file_names_the_old_design_skill() {
     let (_tmp, root) = init_repo();
-    for file in SOCLE.files_in(&root).unwrap() {
+    let config = SocleConfig::load(&SOCLE, &root).unwrap();
+    for file in SOCLE.files_in(&root, &config.init).unwrap() {
         let text = String::from_utf8_lossy(&file.contents);
         assert!(!text.contains("mod-design"), "{}", file.path);
     }

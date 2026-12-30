@@ -1,7 +1,8 @@
 //! The shared library (`templates/library/`) in the tests. `mod init` lays the
 //! library out in each mod, except its gametests: they stay out of mods, and
 //! [`copy_gametests`] adds them to a mod made by `mod init`, with their test
-//! mod declared in the mod's gametest mod.
+//! mod declared in the mod's gametest mod. What differs between Minecraft
+//! versions is in `templates/versions/<minecraft>/library/`.
 
 // Each test file uses its part of the helpers.
 #![allow(dead_code)]
@@ -9,25 +10,47 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use mc_mod::model::socle::SocleConfig;
+use mc_mod::socle::{SOCLE, by_version};
+
 /// The template package of the shared library.
 pub const LIBRARY_PACKAGE: &str = "com.payangar.socle.vendor";
 
-/// The library's templates.
+/// The library's templates common to every Minecraft version.
 pub fn templates() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("templates/library")
 }
 
+/// The library's gametests on `minecraft`: path under `fabric/src/gametest`,
+/// and contents.
+fn gametests(minecraft: &str) -> Vec<(PathBuf, Vec<u8>)> {
+    let common = templates().join("fabric/src/gametest");
+    let mut files: Vec<_> = walk(&common)
+        .into_iter()
+        .map(|file| {
+            let path = file.strip_prefix(&common).unwrap().to_path_buf();
+            (path, fs::read(&file).unwrap())
+        })
+        .collect();
+    for (path, file) in by_version::files("library", minecraft) {
+        if let Some(path) = path.strip_prefix("fabric/src/gametest/") {
+            files.push((path.into(), file.contents().to_vec()));
+        }
+    }
+    files
+}
+
 /// Copies the library's Fabric gametests (`fabric/src/gametest` of the
-/// templates) into the mod `root` whose package is `package`, the template
-/// package rewritten to the mod's vendor package, and declares their
-/// entrypoints in the mod's gametest mod.
+/// templates) into the mod `root` whose package is `package`, for its
+/// Minecraft version, the template package rewritten to the mod's vendor
+/// package, and declares their entrypoints in the mod's gametest mod.
 pub fn copy_gametests(root: &Path, package: &str) {
     let vendor = format!("{package}.vendor");
-    let gametests = templates().join("fabric/src/gametest");
+    let minecraft = SocleConfig::load(&SOCLE, root).unwrap().init.minecraft;
     let template: Vec<&str> = LIBRARY_PACKAGE.split('.').collect();
-    let mut copied = 0;
-    for entry in walk(&gametests) {
-        let relative = entry.strip_prefix(&gametests).unwrap();
+    let gametests = gametests(&minecraft);
+    assert!(!gametests.is_empty(), "no library gametest");
+    for (relative, bytes) in gametests {
         let parts: Vec<&str> = relative.iter().map(|p| p.to_str().unwrap()).collect();
         let mut target = root.join("fabric/src/gametest");
         match parts
@@ -43,14 +66,11 @@ pub fn copy_gametests(root: &Path, package: &str) {
             None => target.extend(&parts),
         }
         fs::create_dir_all(target.parent().unwrap()).unwrap();
-        let bytes = fs::read(&entry).unwrap();
         match String::from_utf8(bytes) {
             Ok(text) => fs::write(&target, text.replace(LIBRARY_PACKAGE, &vendor)).unwrap(),
             Err(binary) => fs::write(&target, binary.into_bytes()).unwrap(),
         }
-        copied += 1;
     }
-    assert!(copied > 0, "no library gametest in {}", gametests.display());
     declare_client_gametest(root, &vendor);
 }
 

@@ -16,10 +16,13 @@
 //!   missing ([`skeleton`]): `mod.toml`, the subproject build scripts, the
 //!   entrypoints, the page. Their paths depend on the package, the loaders and
 //!   the side, so they are laid out by code rather than by their place in the
-//!   templates.
+//!   templates;
+//! - `templates/versions/<minecraft>/`: the files of the library and the
+//!   skeleton that differ between Minecraft versions ([`by_version`]).
 //!
 //! Adding a file to `templates/socle/` needs no code change.
 
+pub mod by_version;
 pub mod library;
 pub mod skeleton;
 
@@ -30,9 +33,10 @@ use mc_core::socle::blocks::Markers;
 use mc_core::socle::{Socle, Template};
 
 use crate::context::SOCLE_DIR;
-use crate::error::{Context as _, Result};
+use crate::error::{Context as _, Error, Result};
 use crate::model::mod_toml::ModToml;
 use crate::model::socle::Versions;
+use crate::versions::{self, Pinned};
 
 static FILES: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/templates/socle");
 static BLOCKS: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/templates/blocks");
@@ -52,7 +56,7 @@ pub const HASH: Markers = Markers {
 };
 
 /// The mod socle.
-pub static SOCLE: Socle = Socle {
+pub static SOCLE: Socle<Versions> = Socle {
     dir: SOCLE_DIR,
     bin: "mod",
     tool: "mc-cli",
@@ -61,6 +65,7 @@ pub static SOCLE: Socle = Socle {
     blocks: &BLOCKS,
     project: &PROJECT,
     laid_out,
+    raised: Some(raised),
     block_targets: &[
         ("agents.md", "AGENTS.md", HTML),
         ("gitignore", ".gitignore", HASH),
@@ -71,16 +76,35 @@ pub static SOCLE: Socle = Socle {
 };
 
 /// The socle files laid out by code in the repository at `root`: the shared
-/// library, under the package of its `mod.toml`.
-fn laid_out(root: &Path) -> Result<Vec<Template>> {
-    library::files(&ModToml::load(root)?)
+/// library for the Minecraft version of `versions`, under the package of its
+/// `mod.toml`.
+fn laid_out(root: &Path, versions: &Versions) -> Result<Vec<Template>> {
+    library::files(&ModToml::load(root)?, &versions.minecraft)
+}
+
+/// The versions this CLI pins for the Minecraft version of `current`: the
+/// build and the library it lays down are tested with those.
+fn raised(current: &Versions) -> Result<Versions> {
+    versions::of(&current.minecraft)
+        .map(Pinned::versions)
+        .ok_or_else(|| {
+            Error::usage(
+                format!(
+                    "this branch is on Minecraft {}, which this mc-cli ({}) does not support: it supports {}",
+                    current.minecraft,
+                    SOCLE.version,
+                    versions::supported()
+                ),
+                "keep the mc-cli release that wrote this branch's socle to work on it",
+            )
+        })
 }
 
 /// Checks the repository's socle version against the CLI's, at the start of
 /// every command that works in a repository, and enables the socle's git hooks
 /// in a clone, silently: `init` and `update` say why they do not run.
 pub fn check_version(root: &Path) -> Result<()> {
-    SOCLE.check_version::<Versions>(root)?;
+    SOCLE.check_version(root)?;
     enable_hooks(root);
     Ok(())
 }
@@ -113,7 +137,7 @@ pub fn overwritten(root: &Path, files: Vec<Template>) -> Result<Vec<String>> {
 ///
 /// Files of the mod that already exist are kept as they are.
 pub fn init(root: &Path, module: &ModToml, versions: Versions) -> Result<()> {
-    for file in skeleton::files(module) {
+    for file in skeleton::files(module, &versions.minecraft) {
         let path = file
             .path
             .split('/')

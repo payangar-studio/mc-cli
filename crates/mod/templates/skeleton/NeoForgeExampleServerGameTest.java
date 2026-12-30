@@ -27,7 +27,11 @@ public final class ExampleServerGameTest {
             DeferredRegister.create(Registries.TEST_FUNCTION, MOD_ID);
 
     private static final ResourceKey<Consumer<GameTestHelper>> PLACES_A_BLOCK =
-            FUNCTIONS.register("places_a_block", () -> ExampleServerGameTest::placesABlock).getKey();
+            ResourceKey.create(Registries.TEST_FUNCTION, Identifier.fromNamespaceAndPath(MOD_ID, "places_a_block"));
+
+    static {
+        FUNCTIONS.register("places_a_block", () -> ExampleServerGameTest::placesABlock);
+    }
 
     public ExampleServerGameTest(IEventBus modBus) {
         FUNCTIONS.register(modBus);
@@ -43,7 +47,7 @@ public final class ExampleServerGameTest {
     private static void register(RegisterGameTestsEvent event) {
         var environment = event.registerEnvironment(Identifier.fromNamespaceAndPath(MOD_ID, "default"));
         event.registerTest(
-                Identifier.fromNamespaceAndPath(MOD_ID, "places_a_block"),
+                PLACES_A_BLOCK.identifier(),
                 new FunctionGameTestInstance(
                         PLACES_A_BLOCK,
                         new TestData<>(environment, Identifier.withDefaultNamespace("empty"), 20, 0, true)));

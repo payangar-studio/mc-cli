@@ -2,6 +2,7 @@ package com.payangar.swiftblades.gametest;
 
 import com.payangar.swiftblades.CommonEntrypoint;
 import com.payangar.swiftblades.vendor.config.Scope;
+import com.payangar.swiftblades.vendor.gui.game.Game;
 import com.payangar.swiftblades.vendor.gui.screen.GeneratedConfigScreen;
 import com.terraformersmc.modmenu.ModMenu;
 import java.util.List;
@@ -18,7 +19,7 @@ import net.minecraft.client.gui.screens.Screen;
 public class ModMenuConfigScreenGameTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
-        Screen screen = context.computeOnClient(mc -> ModMenu.getConfigScreen(CommonEntrypoint.MOD_ID, mc.gui.screen()));
+        Screen screen = context.computeOnClient(mc -> ModMenu.getConfigScreen(CommonEntrypoint.MOD_ID, Game.screen()));
         if (!(screen instanceof GeneratedConfigScreen generated)) {
             throw new AssertionError("Mod Menu gave " + screen + " as the config screen of " + CommonEntrypoint.MOD_ID);
         }
@@ -41,7 +42,7 @@ public class ModMenuConfigScreenGameTest implements FabricClientGameTest {
     /** Whether the server settings' controls of the screen shown are {@code active}. */
     private static void checkServerControls(ClientGameTestContext context, boolean active, String where) {
         List<Boolean> found = context.computeOnClient(mc -> {
-            GeneratedConfigScreen generated = (GeneratedConfigScreen) mc.gui.screen();
+            GeneratedConfigScreen generated = (GeneratedConfigScreen) Game.screen();
             if (generated.scope() != Scope.SERVER) {
                 throw new AssertionError("the config screen shows " + generated.scope() + " settings, not the server's");
             }

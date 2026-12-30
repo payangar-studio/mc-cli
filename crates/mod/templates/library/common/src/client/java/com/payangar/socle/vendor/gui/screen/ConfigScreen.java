@@ -2,6 +2,8 @@ package com.payangar.socle.vendor.gui.screen;
 
 import com.payangar.socle.vendor.gui.Draw;
 import com.payangar.socle.vendor.gui.Theme;
+import com.payangar.socle.vendor.gui.game.Game;
+import com.payangar.socle.vendor.gui.game.GameScreen;
 import com.payangar.socle.vendor.gui.widget.ButtonWidget;
 import com.payangar.socle.vendor.gui.widget.PopupHost;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -38,7 +40,7 @@ import net.minecraft.util.Util;
  *
  * Closing the screen (Done, Escape, or the game moving on) calls {@link #save}.
  */
-public abstract class ConfigScreen extends Screen implements PopupHost {
+public abstract class ConfigScreen extends GameScreen implements PopupHost {
     /** The height of the band holding the title. */
     public static final int HEADER = 28;
     /** The height of the band holding the Done button. */
@@ -78,7 +80,7 @@ public abstract class ConfigScreen extends Screen implements PopupHost {
 
     @Override
     public void onClose() {
-        minecraft.gui.setScreen(parent);
+        Game.setScreen(parent);
     }
 
     @Override
@@ -88,7 +90,7 @@ public abstract class ConfigScreen extends Screen implements PopupHost {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    protected void drawBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         Draw.fill(g, 0, 0, width, height, Theme.BACKGROUND);
         Draw.fill(g, 0, 0, width, HEADER, Theme.BAND);
         Draw.fill(g, 0, HEADER, width, 1, Theme.SEPARATOR);
@@ -97,15 +99,15 @@ public abstract class ConfigScreen extends Screen implements PopupHost {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    protected void drawScreen(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         tooltipAsked = false;
         Draw.centred(g, font, title, width / 2, (HEADER - font.lineHeight) / 2 + 1, Theme.HEADING);
         // Under an open popup, the widgets see the mouse nowhere: none is hovered through it.
         boolean overPopup = popup != null && popup.isMouseOver(mouseX, mouseY);
-        super.extractRenderState(g, overPopup ? -1 : mouseX, overPopup ? -1 : mouseY, partialTick);
+        drawWidgets(g, mouseX, mouseY, partialTick, !overPopup);
         if (popup != null) {
             g.nextStratum();
-            popup.extractRenderState(g, mouseX, mouseY, partialTick);
+            Game.draw(popup, g, mouseX, mouseY, partialTick);
         }
         if (!tooltipAsked) {
             tooltipOwner = null;

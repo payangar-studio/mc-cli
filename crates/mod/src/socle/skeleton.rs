@@ -28,7 +28,11 @@
 //!   integration tests in `neoforge/`, and the gametests of each loader in its
 //!   `src/gametest`, a test mod `<id>_gametest` whose Fabric client gametest
 //!   compares a render with `templates/example_world.png`, taken in CI.
+//!
+//! A file that differs between Minecraft versions sits in
+//! `templates/versions/<minecraft>/skeleton/` ([`by_version`]).
 
+use super::by_version;
 use crate::model::mod_toml::{Loader, ModToml, Side};
 
 /// A file of the skeleton: path relative to the repository root with `/`
@@ -39,8 +43,9 @@ pub struct File {
     pub contents: Vec<u8>,
 }
 
-/// Every file of the skeleton of `module`.
-pub fn files(module: &ModToml) -> Vec<File> {
+/// Every file of the skeleton of `module`, on Minecraft `minecraft`.
+pub fn files(module: &ModToml, minecraft: &str) -> Vec<File> {
+    let versioned = by_version::files("skeleton", minecraft);
     let values = [
         ("package", module.package.clone()),
         ("id", module.id.clone()),
@@ -170,7 +175,9 @@ pub fn files(module: &ModToml) -> Vec<File> {
         );
         add(
             format!("fabric/src/gametest/java/{package}/gametest/ExampleClientGameTest.java"),
-            include_str!("../../templates/skeleton/FabricExampleClientGameTest.java"),
+            versioned["FabricExampleClientGameTest.java"]
+                .contents_utf8()
+                .expect("a UTF-8 template"),
         );
     }
     if has(Loader::Neoforge) {
@@ -215,7 +222,7 @@ pub fn files(module: &ModToml) -> Vec<File> {
         // The reference render of the example client gametest, taken in CI.
         out.push(File {
             path: "fabric/src/gametest/resources/templates/example_world.png".into(),
-            contents: include_bytes!("../../templates/skeleton/example_world.png").to_vec(),
+            contents: versioned["example_world.png"].contents().to_vec(),
         });
     }
     out
@@ -268,6 +275,9 @@ fn toml_escape(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::versions;
+
+    const LATEST: &str = versions::SUPPORTED[0].minecraft;
 
     fn module(loaders: &[Loader], side: Side) -> ModToml {
         ModToml {
@@ -282,7 +292,7 @@ mod tests {
     }
 
     fn paths(module: &ModToml) -> Vec<String> {
-        let mut paths: Vec<_> = files(module).into_iter().map(|f| f.path).collect();
+        let mut paths: Vec<_> = files(module, LATEST).into_iter().map(|f| f.path).collect();
         paths.sort();
         paths
     }
@@ -359,10 +369,8 @@ mod tests {
 
     #[test]
     fn templates_are_filled() {
-        let files = files(&module(
-            &[Loader::Fabric, Loader::Neoforge],
-            Side::BothRequired,
-        ));
+        let module = module(&[Loader::Fabric, Loader::Neoforge], Side::BothRequired);
+        let files = files(&module, LATEST);
         for file in files.iter().filter(|f| !f.path.ends_with(".png")) {
             let text = std::str::from_utf8(&file.contents).unwrap();
             assert!(!text.contains("{{"), "{} keeps a placeholder", file.path);
@@ -382,7 +390,7 @@ mod tests {
     #[test]
     fn the_network_is_registered_by_every_side_that_has_one() {
         let text = |side: Side, suffix: &str| {
-            let files = files(&module(&[Loader::Fabric, Loader::Neoforge], side));
+            let files = files(&module(&[Loader::Fabric, Loader::Neoforge], side), LATEST);
             files
                 .into_iter()
                 .find(|f| f.path.ends_with(suffix))
@@ -431,7 +439,7 @@ mod tests {
     #[test]
     fn every_mod_with_a_client_registers_its_config_screen() {
         for side in [Side::Client, Side::BothRequired, Side::BothOptional] {
-            let files = files(&module(&[Loader::Fabric, Loader::Neoforge], side));
+            let files = files(&module(&[Loader::Fabric, Loader::Neoforge], side), LATEST);
             let text = |suffix: &str| {
                 let file = files.iter().find(|f| f.path.ends_with(suffix)).unwrap();
                 std::str::from_utf8(&file.contents).unwrap()
@@ -462,7 +470,10 @@ mod tests {
             );
         }
         // A server-only mod declares its schema, and has no screen to register.
-        let files = files(&module(&[Loader::Fabric, Loader::Neoforge], Side::Server));
+        let files = files(
+            &module(&[Loader::Fabric, Loader::Neoforge], Side::Server),
+            LATEST,
+        );
         let common = files
             .iter()
             .find(|f| f.path.ends_with("/CommonEntrypoint.java"))
@@ -477,7 +488,7 @@ mod tests {
         let mut module = module(&[Loader::Fabric], Side::Client);
         module.name = "Tools {{package}} {{id}}".into();
         module.license = "{{name}}".into();
-        let files = files(&module);
+        let files = files(&module, LATEST);
         let file = |path: &str| {
             std::str::from_utf8(&files.iter().find(|f| f.path == path).unwrap().contents).unwrap()
         };

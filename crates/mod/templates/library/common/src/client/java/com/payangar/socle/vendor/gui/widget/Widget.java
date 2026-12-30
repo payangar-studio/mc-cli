@@ -3,10 +3,10 @@ package com.payangar.socle.vendor.gui.widget;
 import com.payangar.socle.vendor.gui.Draw;
 import com.payangar.socle.vendor.gui.Hover;
 import com.payangar.socle.vendor.gui.Theme;
+import com.payangar.socle.vendor.gui.game.GameWidget;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.narration.NarratedElementType;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.input.KeyEvent;
@@ -14,13 +14,13 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
 /**
- * The base of the kit's widgets: a vanilla {@link AbstractWidget} (focus, keyboard navigation,
+ * The base of the kit's widgets: a vanilla {@code AbstractWidget} (focus, keyboard navigation,
  * narration) drawn in code with the {@link Theme}, with a hover animation. A disabled widget
  * ({@code active = false}) is drawn dimmed and takes no input.
  *
  * <p>A widget is created at the origin with its size; its container or screen places it.
  */
-public abstract class Widget extends AbstractWidget {
+public abstract class Widget extends GameWidget {
     private final Hover hover = new Hover();
     private Component hint;
 
@@ -39,7 +39,7 @@ public abstract class Widget extends AbstractWidget {
     }
 
     @Override
-    protected final void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    protected final void drawWidget(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         hover.update(highlighted());
         draw(g, mouseX, mouseY, partialTick);
         if (hint != null && isHovered()) {

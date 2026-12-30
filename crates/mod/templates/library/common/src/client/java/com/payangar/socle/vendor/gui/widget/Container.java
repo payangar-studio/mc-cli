@@ -1,5 +1,6 @@
 package com.payangar.socle.vendor.gui.widget;
 
+import com.payangar.socle.vendor.gui.game.Game;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -79,7 +80,7 @@ public abstract class Container extends Widget implements ContainerEventHandler 
     protected void draw(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         drawBackground(g, mouseX, mouseY);
         for (AbstractWidget child : children) {
-            child.extractRenderState(g, mouseX, mouseY, partialTick);
+            Game.draw(child, g, mouseX, mouseY, partialTick);
         }
     }
 
@@ -201,10 +202,5 @@ public abstract class Container extends Widget implements ContainerEventHandler 
         if (focused instanceof NarratableEntry entry) {
             entry.updateNarration(output);
         }
-    }
-
-    @Override
-    public NarrationPriority narrationPriority() {
-        return focused != null ? NarrationPriority.FOCUSED : super.narrationPriority();
     }
 }

@@ -3,20 +3,20 @@ package com.payangar.socle.vendor.gui.widget;
 import com.payangar.socle.vendor.gui.Draw;
 import com.payangar.socle.vendor.gui.Hover;
 import com.payangar.socle.vendor.gui.Theme;
+import com.payangar.socle.vendor.gui.game.GameButton;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 
 /**
- * A push button drawn by the kit. It is a vanilla {@link Button}, so that tools which press
+ * A push button drawn by the kit. It is a vanilla {@code Button}, so that tools which press
  * buttons by their text (Fabric's {@code clickScreenButton}) find it.
  */
-public class ButtonWidget extends Button {
+public class ButtonWidget extends GameButton {
     private final Hover hover = new Hover();
 
     public ButtonWidget(int width, Component message, OnPress onPress) {
-        super(0, 0, width, Theme.ROW_HEIGHT, message, onPress, DEFAULT_NARRATION);
+        super(0, 0, width, Theme.ROW_HEIGHT, message, onPress);
     }
 
     /** A button as wide as its text, with a margin. */
@@ -25,7 +25,7 @@ public class ButtonWidget extends Button {
     }
 
     @Override
-    protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    protected void drawButton(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         float t = hover.update(isActive()
                 && (isHovered() || isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard()));
         int face = active ? Draw.lerp(t, Theme.SURFACE, Theme.SURFACE_HOVER) : Theme.SURFACE_DISABLED;

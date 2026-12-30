@@ -6,6 +6,7 @@ import com.payangar.socle.vendor.config.Setting;
 import com.payangar.socle.vendor.config.SettingsSource;
 import com.payangar.socle.vendor.gui.Texts;
 import com.payangar.socle.vendor.gui.Theme;
+import com.payangar.socle.vendor.gui.game.Game;
 import com.payangar.socle.vendor.gui.widget.Binding;
 import com.payangar.socle.vendor.gui.widget.Label;
 import com.payangar.socle.vendor.gui.widget.ScrollPanel;
@@ -158,10 +159,11 @@ public class GeneratedConfigScreen extends ConfigScreen {
         }
         boolean any = false;
         for (SettingRow row : rows) {
-            row.visible = row.matches(query);
-            any |= row.visible;
+            boolean matches = row.matches(query);
+            Game.setVisible(row, matches);
+            any |= matches;
         }
-        noMatch.visible = !any && !rows.isEmpty();
+        Game.setVisible(noMatch, !any && !rows.isEmpty());
         panel.setScroll(0);
     }
 

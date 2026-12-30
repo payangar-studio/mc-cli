@@ -1,14 +1,17 @@
-//! `mod port` through the binary: a generated mod moved to the CLI's newest
-//! version, and the refusals that leave the repository as it was. The port to
-//! a fixture version table is tested in the module (`src/cli/port.rs`).
+//! `mod port` through the binary: a generated mod moved to a later and to an
+//! earlier version, and the refusals that leave the repository as it was. The
+//! port to a fixture version table is tested in the module
+//! (`src/cli/port.rs`).
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 
 use assert_cmd::Command;
-use mc_mod::model::socle::SocleConfig;
+use mc_mod::model::socle::{SocleConfig, SocleLock};
 use mc_mod::socle::SOCLE;
+use mc_mod::versions;
 use predicates::prelude::*;
 
 /// The binary without a terminal, with a machine configuration of its own.
@@ -37,8 +40,8 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim_end().to_owned()
 }
 
-/// A mod generated on 26.3, committed on its branch `26.3`.
-fn committed_mod() -> (tempfile::TempDir, PathBuf) {
+/// A mod generated on `minecraft`, committed on the branch named after it.
+fn mod_on(minecraft: &str) -> (tempfile::TempDir, PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     bin(tmp.path())
         .args(["init", "swift-blades"])
@@ -49,62 +52,76 @@ fn committed_mod() -> (tempfile::TempDir, PathBuf) {
             "--side=both-required",
             "--loaders=fabric,neoforge",
             "--license=MIT",
-            "--mc-version=26.3",
         ])
+        .arg(format!("--mc-version={minecraft}"))
         .assert()
         .success();
     let root = tmp.path().join("swift-blades");
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "init"]);
-    assert_eq!(git(&root, &["branch", "--show-current"]), "26.3");
+    assert_eq!(git(&root, &["branch", "--show-current"]), minecraft);
     (tmp, root)
 }
 
-/// The committed mod, its socle settings changed by `edit` and committed on
-/// the branch `branch`.
-fn edited_mod(branch: &str, edit: impl FnOnce(&mut SocleConfig)) -> (tempfile::TempDir, PathBuf) {
-    let (tmp, root) = committed_mod();
-    let mut config = SocleConfig::load(&SOCLE, &root).unwrap();
-    edit(&mut config);
-    config.save(&SOCLE, &root).unwrap();
-    git(&root, &["branch", "-m", branch]);
-    git(&root, &["commit", "-q", "-am", "edit"]);
-    (tmp, root)
+/// Every socle file of `root` with its contents, by path.
+fn socle_files(root: &Path) -> BTreeMap<String, Vec<u8>> {
+    let lock = SocleLock::load(&SOCLE, root).unwrap();
+    lock.files
+        .into_iter()
+        .map(|f| (f.path.clone(), fs::read(root.join(&f.path)).unwrap()))
+        .collect()
 }
 
-/// The committed mod as if it were on Minecraft 26.2, a version before the
-/// CLI's 26.3.
-fn mod_on_26_2() -> (tempfile::TempDir, PathBuf) {
-    edited_mod("26.2", |config| {
-        config.init.minecraft = "26.2".into();
-        config.init.fabric_api = "0.150.0+26.2".into();
-    })
-}
-
+/// The new branch holds the socle a mod created on that version gets, and the
+/// mod's own files as they were, whichever way the port goes. 26.2 and 26.3
+/// have the same library: only the settings change between them.
 #[test]
-fn port_creates_the_branch_and_lists_the_changed_versions() {
-    let (_tmp, root) = mod_on_26_2();
-    let head = git(&root, &["rev-parse", "HEAD"]);
+fn port_lays_down_the_socle_of_the_version() {
+    for (from, to, other_library) in [("26.3", "26.4.1", true), ("26.3", "26.2", false)] {
+        let (_tmp, root) = mod_on(from);
+        let head = git(&root, &["rev-parse", "HEAD"]);
 
-    bin(&root)
-        .args(["port", "26.3"])
-        .assert()
-        .success()
-        .stdout(predicate::str::starts_with(
-            "Created branch 26.3 from 26.2, with these versions in .mod/socle.toml:\n  minecraft: 26.2 -> 26.3\n  fabric-api: 0.150.0+26.2 -> 0.166.2+26.3\nNothing is committed.",
-        ));
+        let pinned = |minecraft| versions::of(minecraft).unwrap().versions();
+        let changes = pinned(from).changes(&pinned(to));
+        assert!(changes.contains(&format!("  minecraft: {from} -> {to}\n")));
+        bin(&root)
+            .args(["port", to])
+            .assert()
+            .success()
+            .stdout(predicate::str::starts_with(format!(
+                "Created branch {to} from {from}, with the shared library for Minecraft {to} and these versions in .mod/socle.toml:\n{changes}Nothing is committed.",
+            )));
 
-    assert_eq!(git(&root, &["branch", "--show-current"]), "26.3");
-    assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
-    assert_eq!(git(&root, &["rev-parse", "26.2"]), head);
-    assert_eq!(git(&root, &["status", "--porcelain"]), " M .mod/socle.toml");
+        assert_eq!(git(&root, &["branch", "--show-current"]), to);
+        assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
+        assert_eq!(git(&root, &["rev-parse", from]), head);
+        let (_fresh, fresh) = mod_on(to);
+        assert_eq!(socle_files(&root), socle_files(&fresh), "{from} -> {to}");
+        assert_eq!(
+            fs::read_to_string(root.join(".mod/socle.toml")).unwrap(),
+            fs::read_to_string(fresh.join(".mod/socle.toml")).unwrap()
+        );
+        let changed = git(&root, &["status", "--porcelain", "--untracked-files=all"]);
+        assert_eq!(
+            changed.contains("/vendor/gui/game/Game.java"),
+            other_library,
+            "{changed}"
+        );
+        for line in changed.lines() {
+            let path = &line[3..];
+            assert!(
+                path.starts_with(".mod/") || path.contains("/vendor/"),
+                "{changed}"
+            );
+        }
+    }
 }
 
 /// The table of the CLI only knows released versions: an unknown one is a
 /// usage error that leaves the repository untouched.
 #[test]
 fn an_unknown_version_says_to_update_mc_cli() {
-    let (_tmp, root) = committed_mod();
+    let (_tmp, root) = mod_on("26.3");
 
     bin(&root)
         .args(["port", "1.21.1"])
@@ -122,7 +139,7 @@ fn an_unknown_version_says_to_update_mc_cli() {
 
 #[test]
 fn the_version_the_mod_is_on_is_refused() {
-    let (_tmp, root) = committed_mod();
+    let (_tmp, root) = mod_on("26.3");
 
     bin(&root)
         .args(["port", "26.3"])
@@ -136,10 +153,11 @@ fn the_version_the_mod_is_on_is_refused() {
 /// older `build-logic/` might not build them, so `mod update` comes first.
 #[test]
 fn an_older_socle_is_refused_until_mod_update() {
-    let (_tmp, root) = edited_mod("26.2", |config| {
-        config.init.minecraft = "26.2".into();
-        config.version = "0.0.1".into();
-    });
+    let (_tmp, root) = mod_on("26.2");
+    let mut config = SocleConfig::load(&SOCLE, &root).unwrap();
+    config.version = "0.0.1".into();
+    config.save(&SOCLE, &root).unwrap();
+    git(&root, &["commit", "-q", "-am", "edit"]);
 
     bin(&root)
         .args(["port", "26.3"])
@@ -158,7 +176,7 @@ fn an_older_socle_is_refused_until_mod_update() {
 
 #[test]
 fn uncommitted_changes_are_refused() {
-    let (_tmp, root) = mod_on_26_2();
+    let (_tmp, root) = mod_on("26.2");
     fs::write(root.join("mod.toml"), "changed\n").unwrap();
     fs::write(root.join("notes.txt"), "wip\n").unwrap();
 
@@ -175,7 +193,7 @@ fn uncommitted_changes_are_refused() {
 
 #[test]
 fn an_existing_branch_is_refused() {
-    let (_tmp, root) = mod_on_26_2();
+    let (_tmp, root) = mod_on("26.2");
     git(&root, &["branch", "26.3"]);
 
     bin(&root)
@@ -190,7 +208,7 @@ fn an_existing_branch_is_refused() {
 
 #[test]
 fn the_skill_is_posed_and_cited_in_the_agents_block() {
-    let (_tmp, root) = committed_mod();
+    let (_tmp, root) = mod_on("26.3");
     let skill = fs::read_to_string(root.join(".claude/skills/mod-port/SKILL.md")).unwrap();
     assert!(skill.starts_with("---\nname: mod-port\n"), "{skill}");
     let agents = fs::read_to_string(root.join("AGENTS.md")).unwrap();

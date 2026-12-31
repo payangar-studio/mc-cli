@@ -1,6 +1,7 @@
 # Publishes a mod repository's jars to Modrinth and CurseForge, one version
 # per loader, through mod-publish-plugin, which the mod's build configures
-# (build-logic/, laid down by the mod socle).
+# (build-logic/, laid down by the mod socle). The tag then gets a GitHub
+# Release with those jars and the version's notes.
 #
 # Called on a tag by `.github/workflows/mod-publish.yml`, which the socle lays
 # down in every mod repository. Everything here runs in the context of the
@@ -47,6 +48,7 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.tag.outputs.version }}
+      minecraft: ${{ steps.tag.outputs.minecraft }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,6 +101,7 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "minecraft=$minecraft" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: ${{ inputs.dry-run }}
@@ -202,6 +205,27 @@ jobs:
           java-version: "25"
           cache: gradle
 
+      # Before publishing: once the platforms took the jars, nothing else may
+      # fail this job, or re-running it would publish them twice.
+      - name: Build the jars
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: ./gradlew jar "-Pversion=$VERSION" --console=plain
+
+      - name: Keep the jars for the release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: published-jars
+          # One per loader: a jar with a classifier (gametest) does not match,
+          # nor does the jar of build-logic/, which takes the same version.
+          path: |
+            fabric/build/libs/*-${{ needs.check.outputs.version }}.jar
+            neoforge/build/libs/*-${{ needs.check.outputs.version }}.jar
+          if-no-files-found: error
+          # A re-run of this job finds the artifact of its earlier attempt.
+          overwrite: true
+          retention-days: 7
+
       - name: Publish
         env:
           VERSION: ${{ needs.check.outputs.version }}
@@ -213,3 +237,39 @@ jobs:
             echo "::error::Nothing published: page/page.toml has no project id, neither [modrinth] nor [curseforge]."
             exit 1
           fi
+
+  # A job of its own: it has no access to the vault, and when it fails,
+  # re-running the failed jobs does not publish to the platforms twice.
+  release:
+    needs: [check, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: published-jars
+          path: ${{ runner.temp }}/jars
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+          MINECRAFT: ${{ needs.check.outputs.minecraft }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          name=$(python3 -I -c 'import tomllib; print(tomllib.load(open("mod.toml", "rb"))["name"])')
+          # A version with a suffix (1.2.0-beta.1) is a prerelease.
+          flags=()
+          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          # GitHub marks the last release published as the latest one: keep
+          # that mark off an older Minecraft version's branch.
+          if [[ "$MINECRAFT" != "$DEFAULT_BRANCH" ]]; then flags+=(--latest=false); fi
+          # The artifact keeps each jar under its loader's folder, or at its
+          # root when there is one loader only.
+          mapfile -t jars < <(find "$RUNNER_TEMP/jars" -name '*.jar' | sort)
+          gh release create "$GITHUB_REF_NAME" "${jars[@]}" --verify-tag \
+            --title "$name $VERSION+$MINECRAFT" \
+            --notes-file "changelogs/$VERSION.md" "${flags[@]}"

@@ -351,7 +351,7 @@ fn the_guard_accepts_a_tag_on_its_version_branch() {
     for tag in ["v1.0.0", "v1.0.0+26.3"] {
         let (ok, env, out) = check_tag(&root, tag, &on_branch);
         assert!(ok, "{tag}: {out}");
-        assert_eq!(env, "version=1.0.0\n", "{tag}");
+        assert_eq!(env, "version=1.0.0\nminecraft=26.3\n", "{tag}");
     }
 }
 
@@ -516,4 +516,74 @@ fn the_vault_step_reports_a_refused_login() {
         out.contains("::error::The vault refused the login"),
         "{out}"
     );
+}
+
+// The release step of the reusable workflow, with `gh` a shell function that
+// prints its arguments.
+
+/// Runs the step `Create the GitHub release` for `version`, on an artifact
+/// holding `jars`, and returns the arguments `gh` got, one per line, with the
+/// artifact's directory written `jars`.
+fn release(version: &str, default_branch: &str, jars: &[&str]) -> String {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("mod.toml"), "name = \"Swift Blades\"\n").unwrap();
+    for jar in jars {
+        let path = tmp.path().join("jars").join(jar);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "").unwrap();
+    }
+    let script = format!(
+        "gh() {{ printf '%s\\n' \"$@\"; }}\n{}",
+        step_script("Create the GitHub release")
+    );
+    let out = Process::new("bash")
+        .args(["-e", "-c", &script])
+        .current_dir(tmp.path())
+        .env("RUNNER_TEMP", tmp.path())
+        .env("GITHUB_REF_NAME", format!("v{version}+26.3"))
+        .env("VERSION", version)
+        .env("MINECRAFT", "26.3")
+        .env("DEFAULT_BRANCH", default_branch)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).replace(&format!("{}/", tmp.path().display()), "")
+}
+
+#[test]
+fn the_release_holds_every_jar_and_the_notes() {
+    let args = release(
+        "1.0.0",
+        "26.3",
+        &[
+            "neoforge/build/libs/swift_blades-neoforge-1.0.0.jar",
+            "fabric/build/libs/swift_blades-fabric-1.0.0.jar",
+        ],
+    );
+    assert_eq!(
+        args,
+        "release\ncreate\nv1.0.0+26.3\n\
+         jars/fabric/build/libs/swift_blades-fabric-1.0.0.jar\n\
+         jars/neoforge/build/libs/swift_blades-neoforge-1.0.0.jar\n\
+         --verify-tag\n--title\nSwift Blades 1.0.0+26.3\n\
+         --notes-file\nchangelogs/1.0.0.md\n"
+    );
+}
+
+#[test]
+fn a_suffixed_version_is_a_prerelease() {
+    for version in ["1.0.0-alpha", "1.0.0-beta.1", "1.0.0-rc.1"] {
+        let args = release(version, "26.3", &["swift_blades-fabric.jar"]);
+        assert!(args.ends_with("\n--prerelease\n"), "{version}: {args}");
+    }
+}
+
+#[test]
+fn a_release_off_the_default_branch_is_not_the_latest() {
+    let args = release("1.0.0", "26.4", &["swift_blades-fabric.jar"]);
+    assert!(args.ends_with("\n--latest=false\n"), "{args}");
 }

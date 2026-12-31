@@ -2,7 +2,8 @@
 #
 # Publishes the mod to Modrinth and CurseForge when a release tag is pushed,
 # through the shared workflow of mc-cli: one version per loader, numbered
-# `<version>+<minecraft>-<loader>`. The tag is `v<version>` (`v1.2.0`), or
+# `<version>+<minecraft>-<loader>`. The tag also gets a GitHub Release with
+# those jars and the notes. The tag is `v<version>` (`v1.2.0`), or
 # `v<version>+<minecraft>` (`v1.2.0+26.3`) when the same version ships on
 # several Minecraft branches. Its commit must be on the branch named after the
 # mod's Minecraft version, and hold changelogs/<version>.md.
@@ -32,7 +33,8 @@ permissions: {}
 jobs:
   publish:
     permissions:
-      contents: read
+      # The GitHub release of the tag.
+      contents: write
       # The vault grants the secrets against the OIDC token of the tag.
       id-token: write
     uses: payangar-studio/mc-cli/.github/workflows/publish-mod.yml@v0.12.0

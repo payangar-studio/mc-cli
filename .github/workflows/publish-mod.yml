@@ -247,7 +247,7 @@ jobs:
           VERSION: ${{ needs.check.outputs.version }}
           MINECRAFT: ${{ needs.check.outputs.minecraft }}
         run: |
-          name=$(python3 -c 'import tomllib; print(tomllib.load(open("mod.toml", "rb"))["name"])')
+          name=$(python3 -I -c 'import tomllib; print(tomllib.load(open("mod.toml", "rb"))["name"])')
           # A version with a suffix (1.2.0-beta.1) is a prerelease.
           prerelease=()
           if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi

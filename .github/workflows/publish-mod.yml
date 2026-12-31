@@ -205,6 +205,27 @@ jobs:
           java-version: "25"
           cache: gradle
 
+      # Before publishing: once the platforms took the jars, nothing else may
+      # fail this job, or re-running it would publish them twice.
+      - name: Build the jars
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: ./gradlew jar "-Pversion=$VERSION" --console=plain
+
+      - name: Keep the jars for the release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: published-jars
+          # One per loader: a jar with a classifier (gametest) does not match,
+          # nor does the jar of build-logic/, which takes the same version.
+          path: |
+            fabric/build/libs/*-${{ needs.check.outputs.version }}.jar
+            neoforge/build/libs/*-${{ needs.check.outputs.version }}.jar
+          if-no-files-found: error
+          # A re-run of this job finds the artifact of its earlier attempt.
+          overwrite: true
+          retention-days: 7
+
       - name: Publish
         env:
           VERSION: ${{ needs.check.outputs.version }}
@@ -216,15 +237,6 @@ jobs:
             echo "::error::Nothing published: page/page.toml has no project id, neither [modrinth] nor [curseforge]."
             exit 1
           fi
-
-      - name: Keep the published jars
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: published-jars
-          # One per loader: a jar with a classifier (gametest) does not match.
-          path: "*/build/libs/*-${{ needs.check.outputs.version }}.jar"
-          if-no-files-found: error
-          retention-days: 7
 
   # A job of its own: it has no access to the vault, and when it fails,
   # re-running the failed jobs does not publish to the platforms twice.
@@ -246,14 +258,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.check.outputs.version }}
           MINECRAFT: ${{ needs.check.outputs.minecraft }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           name=$(python3 -I -c 'import tomllib; print(tomllib.load(open("mod.toml", "rb"))["name"])')
           # A version with a suffix (1.2.0-beta.1) is a prerelease.
-          prerelease=()
-          if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
+          flags=()
+          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          # GitHub marks the last release published as the latest one: keep
+          # that mark off an older Minecraft version's branch.
+          if [[ "$MINECRAFT" != "$DEFAULT_BRANCH" ]]; then flags+=(--latest=false); fi
           # The artifact keeps each jar under its loader's folder, or at its
           # root when there is one loader only.
           mapfile -t jars < <(find "$RUNNER_TEMP/jars" -name '*.jar' | sort)
           gh release create "$GITHUB_REF_NAME" "${jars[@]}" --verify-tag \
             --title "$name $VERSION+$MINECRAFT" \
-            --notes-file "changelogs/$VERSION.md" "${prerelease[@]}"
+            --notes-file "changelogs/$VERSION.md" "${flags[@]}"

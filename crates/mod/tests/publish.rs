@@ -524,7 +524,7 @@ fn the_vault_step_reports_a_refused_login() {
 /// Runs the step `Create the GitHub release` for `version`, on an artifact
 /// holding `jars`, and returns the arguments `gh` got, one per line, with the
 /// artifact's directory written `jars`.
-fn release(version: &str, jars: &[&str]) -> String {
+fn release(version: &str, default_branch: &str, jars: &[&str]) -> String {
     let tmp = tempfile::tempdir().unwrap();
     fs::write(tmp.path().join("mod.toml"), "name = \"Swift Blades\"\n").unwrap();
     for jar in jars {
@@ -543,6 +543,7 @@ fn release(version: &str, jars: &[&str]) -> String {
         .env("GITHUB_REF_NAME", format!("v{version}+26.3"))
         .env("VERSION", version)
         .env("MINECRAFT", "26.3")
+        .env("DEFAULT_BRANCH", default_branch)
         .output()
         .unwrap();
     assert!(
@@ -557,6 +558,7 @@ fn release(version: &str, jars: &[&str]) -> String {
 fn the_release_holds_every_jar_and_the_notes() {
     let args = release(
         "1.0.0",
+        "26.3",
         &[
             "neoforge/build/libs/swift_blades-neoforge-1.0.0.jar",
             "fabric/build/libs/swift_blades-fabric-1.0.0.jar",
@@ -575,7 +577,13 @@ fn the_release_holds_every_jar_and_the_notes() {
 #[test]
 fn a_suffixed_version_is_a_prerelease() {
     for version in ["1.0.0-alpha", "1.0.0-beta.1", "1.0.0-rc.1"] {
-        let args = release(version, &["swift_blades-fabric.jar"]);
+        let args = release(version, "26.3", &["swift_blades-fabric.jar"]);
         assert!(args.ends_with("\n--prerelease\n"), "{version}: {args}");
     }
+}
+
+#[test]
+fn a_release_off_the_default_branch_is_not_the_latest() {
+    let args = release("1.0.0", "26.4", &["swift_blades-fabric.jar"]);
+    assert!(args.ends_with("\n--latest=false\n"), "{args}");
 }

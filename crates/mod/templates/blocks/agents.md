@@ -44,6 +44,14 @@ Every command runs without a terminal: a missing value is an error that names th
 - A screen: a screenshot test.
 - Done means these pass locally and CI is green on the pushed branch.
 
+### Every Minecraft version
+
+- The versions to maintain are the remote branches named after a Minecraft version that hold `.mod/`: list them after a `git fetch`, never from memory.
+- A feature goes to all of them.
+- A bug fix goes to every version that has the bug: check each one, and say in the pull request which are concerned and why the others are not.
+- Build it on one version first, then carry it to the others.
+- The work is done only once every version concerned has it.
+
 ### Building an issue
 
 - Before coding, open a draft pull request that closes the issue (`Closes #N`). Its description is the checklist of the steps and the proof, written from the issue and the design.
